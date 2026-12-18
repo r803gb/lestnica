@@ -16,41 +16,60 @@ ACTIVITY_BASE = 5
 CRISIS_INJECT = 150_000
 CIRC_INJECT = 100_000
 
-# --- v2 (демо-калибровка под горизонт 100 тиков) ---
-ACTIVITY_CAP = SCALE
-SHADOW_DIV = 20
-ASSEMBLY_DARK_RATE = 10_000_000
-ASSEMBLY_LIGHT_DIV = 1000
-OMEN_RESIDUE_GAIN = 50_000
-OMEN_RESIDUE_DECAY = 500
-OMEN_BUMP = 1_000
-OMEN_SHADOW_INC = 500
-DRAIN_LOSS = 200_000
-DRAIN_GAIN_RATE = 700_000
-CONTRACT_DEBT_INC = 50_000
-DRAIN_SHADOW_INC = 5_000
-SOUL_TIER_LOW = 700_000
-SOUL_TIER_HIGH = 900_000
+# --- v2 (читаются из configs/tick.json, секция v2_thin; fallback — дефолты) ---
+def _load_v2_thin():
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        repo = os.path.dirname(here)
+        path = os.path.join(repo, "configs", "tick.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as f:
+            data = json.load(f)
+        return data.get("v2_thin", {}) or {}
+    except Exception:
+        return {}
 
-# --- KM (картина мира) ---
+_v2 = _load_v2_thin()
+
+ACTIVITY_CAP = _v2.get("activity_cap", SCALE)
+SHADOW_DIV = _v2.get("shadow_div", 20)
+ASSEMBLY_DARK_RATE = _v2.get("assembly_dark_rate", 10_000_000)
+ASSEMBLY_LIGHT_DIV = _v2.get("assembly_light_div", 1000)
+OMEN_RESIDUE_GAIN = _v2.get("omen_residue_gain", 50_000)
+OMEN_RESIDUE_DECAY = _v2.get("omen_residue_decay", 500)
+OMEN_BUMP = _v2.get("omen_bump", 1_000)
+OMEN_SHADOW_INC = _v2.get("omen_shadow_inc", 500)
+DRAIN_LOSS = _v2.get("drain_loss", 200_000)
+DRAIN_GAIN_RATE = _v2.get("drain_gain_rate", 700_000)
+CONTRACT_DEBT_INC = _v2.get("contract_debt_inc", 50_000)
+DRAIN_SHADOW_INC = _v2.get("drain_shadow_inc", 5_000)
+SOUL_TIER_LOW = _v2.get("soul_tier_low", 700_000)
+SOUL_TIER_HIGH = _v2.get("soul_tier_high", 900_000)
+
 KM_MT, KM_R, KM_MG, KM_U = 0, 1, 2, 3
 
+_lm = _v2.get("km_light_mask", [1, 3, 15, 15])
+_sm = _v2.get("km_sound_mask", [1, 1, 7, 15])
 MASK_BY_KM = {
-    KM_MT: (0b0000_0001, 0b0000_0001),
-    KM_R:  (0b0000_0011, 0b0000_0001),
-    KM_MG: (0b0000_1111, 0b0000_0111),
-    KM_U:  (0b0000_1111, 0b0000_1111),
+    KM_MT: (_lm[0], _sm[0]),
+    KM_R:  (_lm[1], _sm[1]),
+    KM_MG: (_lm[2], _sm[2]),
+    KM_U:  (_lm[3], _sm[3]),
 }
 
-ASSEMBLY_INIT_LIGHT = {KM_MT: 200_000, KM_R: 500_000, KM_MG: 300_000, KM_U: 400_000}
-ASSEMBLY_INIT_DARK  = {KM_MT: 100_000, KM_R: 200_000, KM_MG: 400_000, KM_U: 300_000}
+_ail = _v2.get("assembly_init_light", [200_000, 500_000, 300_000, 400_000])
+_aid = _v2.get("assembly_init_dark", [100_000, 200_000, 400_000, 300_000])
+ASSEMBLY_INIT_LIGHT = {KM_MT: _ail[0], KM_R: _ail[1], KM_MG: _ail[2], KM_U: _ail[3]}
+ASSEMBLY_INIT_DARK = {KM_MT: _aid[0], KM_R: _aid[1], KM_MG: _aid[2], KM_U: _aid[3]}
 
-DARK_MULT  = {KM_MT: 50,  KM_R: 80,  KM_MG: 130, KM_U: 100}
-LIGHT_MULT = {KM_MT: 100, KM_R: 130, KM_MG: 100, KM_U: 100}
+_dm = _v2.get("km_dark_mult", [50, 80, 130, 100])
+_lgm = _v2.get("km_light_mult", [100, 130, 100, 100])
+DARK_MULT = {KM_MT: _dm[0], KM_R: _dm[1], KM_MG: _dm[2], KM_U: _dm[3]}
+LIGHT_MULT = {KM_MT: _lgm[0], KM_R: _lgm[1], KM_MG: _lgm[2], KM_U: _lgm[3]}
 
-OMEN_MASK_LIGHT = 0b0000_0010
-OMEN_MASK_SOUND = 0b0000_0010
-
+OMEN_MASK_LIGHT = _v2.get("omen_mask_light", 0b0000_0010)
+OMEN_MASK_SOUND = _v2.get("omen_mask_sound", 0b0000_0010)
 # ============================================================================
 #  СЦЕНЫ
 # ============================================================================

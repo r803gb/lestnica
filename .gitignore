@@ -2,3 +2,12 @@
 Cargo.lock.orig
 __pycache__/
 *.pyc
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# локальные черновики
+tmp/
+lestnica/
+lab/oracle_p2 2.py

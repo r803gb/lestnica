@@ -1,34 +1,18 @@
 //! Оракул П3 / v2: полная космология Минина.
 //! 15 сцен: S1–S5 legacy v1 (бит-в-бит с oracle_p2.py), S6–S15 v2.
-//! Один порядок фаз, целочисленная арифметика, FNV-1a-64.
-//! Сверка с lab/oracle_p3.py → golden_p3.json через lab/verify_rust_p3.py.
+//! v2-константы читаются из configs/tick.json (секция v2_thin).
 
 use crate::rng::Rng;
 use crate::tick::SCALE;
+use crate::config::V2Config;
 
-// --- v1 константы (legacy S1–S5) ---
+// --- v1 константы (legacy S1–S5, заморожены) ---
 const FORGET: i64 = 20;
 const GROWTH: i64 = 30;
 const DRAIN: i64 = 2;
 const ACTIVITY_BASE: i64 = 5;
 const CRISIS_INJECT: i64 = 150_000;
 const CIRC_INJECT: i64 = 100_000;
-
-// --- v2 константы (S6–S15) ---
-const ACTIVITY_CAP: i64 = SCALE;
-const SHADOW_DIV: i64 = 20;
-const ASSEMBLY_DARK_RATE: i64 = 10_000_000;
-const ASSEMBLY_LIGHT_DIV: i64 = 1000;
-const OMEN_RESIDUE_GAIN: i64 = 50_000;
-const OMEN_RESIDUE_DECAY: i64 = 500;
-const OMEN_BUMP: i64 = 1_000;
-const OMEN_SHADOW_INC: i64 = 500;
-const DRAIN_LOSS: i64 = 200_000;
-const DRAIN_GAIN_RATE: i64 = 700_000;
-const CONTRACT_DEBT_INC: i64 = 50_000;
-const DRAIN_SHADOW_INC: i64 = 5_000;
-const SOUL_TIER_LOW: i64 = 700_000;
-const SOUL_TIER_HIGH: i64 = 900_000;
 
 const N_AGENTS: usize = 100;
 const N_TICKS: u64 = 100;
@@ -38,56 +22,18 @@ const KM_R: u8 = 1;
 const KM_MG: u8 = 2;
 const KM_U: u8 = 3;
 
-const OMEN_MASK_LIGHT: u16 = 0b0000_0010;
-const OMEN_MASK_SOUND: u16 = 0b0000_0010;
-
-fn km_mask(km: u8) -> (u16, u16) {
-    match km {
-        KM_MT => (0b0000_0001, 0b0000_0001),
-        KM_R  => (0b0000_0011, 0b0000_0001),
-        KM_MG => (0b0000_1111, 0b0000_0111),
-        KM_U  => (0b0000_1111, 0b0000_1111),
-        _     => (0, 0),
-    }
+fn km_mask(km: u8, cfg: &V2Config) -> (u16, u16) {
+    let i = km as usize;
+    (cfg.km_light_mask[i], cfg.km_sound_mask[i])
 }
 
-fn assembly_init(km: u8) -> (i64, i64) {
-    let light = match km {
-        KM_MT => 200_000,
-        KM_R  => 500_000,
-        KM_MG => 300_000,
-        KM_U  => 400_000,
-        _     => 0,
-    };
-    let dark = match km {
-        KM_MT => 100_000,
-        KM_R  => 200_000,
-        KM_MG => 400_000,
-        KM_U  => 300_000,
-        _     => 0,
-    };
-    (light, dark)
+fn assembly_init(km: u8, cfg: &V2Config) -> (i64, i64) {
+    let i = km as usize;
+    (cfg.assembly_init_light[i], cfg.assembly_init_dark[i])
 }
 
-fn dark_mult(km: u8) -> i64 {
-    match km {
-        KM_MT => 50,
-        KM_R  => 80,
-        KM_MG => 130,
-        KM_U  => 100,
-        _     => 100,
-    }
-}
-
-fn light_mult(km: u8) -> i64 {
-    match km {
-        KM_MT => 100,
-        KM_R  => 130,
-        KM_MG => 100,
-        KM_U  => 100,
-        _     => 100,
-    }
-}
+fn dark_mult(km: u8, cfg: &V2Config) -> i64 { cfg.km_dark_mult[km as usize] }
+fn light_mult(km: u8, cfg: &V2Config) -> i64 { cfg.km_light_mult[km as usize] }
 
 #[derive(Clone, Copy)]
 pub enum Event {
@@ -133,32 +79,174 @@ pub fn scenes() -> Vec<(&'static str, SceneDef)> {
 }
 
 struct AgentV2 {
-    potential: i64,
-    activity: i64,
-    shadow: i64,
-    km_type: u8,
-    light_mask: u16,
-    sound_mask: u16,
-    assembly_light: i64,
-    assembly_dark: i64,
-    soul_tier: u8,
-    path: u8,
-    contract_debt: i64,
+    potential: i64, activity: i64, shadow: i64,
+    km_type: u8, light_mask: u16, sound_mask: u16,
+    assembly_light: i64, assembly_dark: i64,
+    soul_tier: u8, path: u8, contract_debt: i64,
+}
+
+#[derive(Clone)]
+pub struct AgentSnapshot {
+    pub potential: i64, pub activity: i64, pub shadow: i64,
+    pub km_type: u8, pub light_mask: u16, pub sound_mask: u16,
+    pub assembly_light: i64, pub assembly_dark: i64,
+    pub soul_tier: u8, pub path: u8, pub contract_debt: i64,
+}
+
+pub struct WorldSnapshot {
+    pub tick: u64,
+    pub pool: i64, pub debt: i64, pub memory: i64,
+    pub epoch: i64, pub omen_residue: i64, pub thin_tension: i64,
+    pub agents: Vec<AgentSnapshot>,
+}
+
+struct InnerState {
+    pool: i64, debt: i64, memory: i64,
+    epoch: i64, omen_residue: i64, thin_tension: i64,
+    agents: Vec<AgentV2>,
+}
+
+fn init_inner(seed: u64, thin: bool, cfg: &V2Config) -> InnerState {
+    let mut rng = Rng::new(seed);
+    let mut agents: Vec<AgentV2> = Vec::with_capacity(N_AGENTS);
+    for _ in 0..N_AGENTS {
+        let s = rng.next_u64();
+        let potential = 800_000 + (s % 200_000) as i64;
+        if thin {
+            let km = (s % 4) as u8;
+            let (lm, sm) = km_mask(km, cfg);
+            let (al, ad) = assembly_init(km, cfg);
+            agents.push(AgentV2 {
+                potential, activity: 0, shadow: 0,
+                km_type: km, light_mask: lm, sound_mask: sm,
+                assembly_light: al, assembly_dark: ad,
+                soul_tier: 0, path: 0, contract_debt: 0,
+            });
+        } else {
+            agents.push(AgentV2 {
+                potential, activity: 0, shadow: 0,
+                km_type: 0, light_mask: 0, sound_mask: 0,
+                assembly_light: 0, assembly_dark: 0,
+                soul_tier: 0, path: 0, contract_debt: 0,
+            });
+        }
+    }
+    InnerState {
+        pool: 900_000, debt: 1_000_000, memory: 900_000,
+        epoch: 0, omen_residue: 0, thin_tension: 0, agents,
+    }
+}
+
+fn step_inner(st: &mut InnerState, thin: bool, ev: Option<Event>, cfg: &V2Config) {
+    for a in st.agents.iter_mut() {
+        a.potential = a.potential - a.potential * FORGET / SCALE + ACTIVITY_BASE;
+        if thin {
+            a.activity = (a.activity + ACTIVITY_BASE).min(cfg.activity_cap);
+        } else {
+            a.activity += ACTIVITY_BASE;
+        }
+        if thin {
+            a.shadow += a.activity / cfg.shadow_div;
+        } else {
+            a.shadow = a.shadow + (GROWTH * FORGET) / SCALE / (N_AGENTS as i64);
+        }
+        if thin {
+            let km = a.km_type;
+            let dark_gain = ((a.shadow * cfg.assembly_dark_rate) / SCALE) * dark_mult(km, cfg) / 100;
+            a.assembly_dark = (a.assembly_dark + dark_gain).min(SCALE);
+            let light_gain = (a.potential / cfg.assembly_light_div) * light_mult(km, cfg) / 100;
+            a.assembly_light = (a.assembly_light + light_gain).min(SCALE);
+        }
+    }
+
+    let excess: i64 = GROWTH;
+    st.pool = (st.pool - excess * DRAIN / SCALE * (N_AGENTS as i64)).max(100_000);
+    st.memory = st.memory - st.memory * FORGET / SCALE + 1;
+
+    if thin {
+        st.omen_residue = (st.omen_residue - cfg.omen_residue_decay).max(0);
+        let mut tt_sum: i64 = 0;
+        for a in st.agents.iter() {
+            let d = a.assembly_dark - a.assembly_light;
+            if d > 0 { tt_sum += d; }
+        }
+        st.thin_tension = tt_sum / (N_AGENTS as i64);
+    }
+
+    if let Some(ev) = ev {
+        match ev {
+            Event::Crisis => {
+                st.pool = 600_000;
+                st.memory = (st.memory + CRISIS_INJECT).min(SCALE);
+                let bump = CRISIS_INJECT / (N_AGENTS as i64);
+                for a in st.agents.iter_mut() {
+                    a.potential = (a.potential + bump).min(SCALE);
+                    a.shadow = a.shadow / 2;
+                }
+            }
+            Event::Circulation => {
+                st.debt = st.debt / 2;
+                st.memory = (st.memory + CIRC_INJECT).min(SCALE);
+            }
+            Event::Omen if thin => {
+                st.omen_residue = (st.omen_residue + cfg.omen_residue_gain).min(SCALE);
+                for a in st.agents.iter_mut() {
+                    let sees = (a.light_mask & cfg.omen_mask_light) != 0
+                        || (a.sound_mask & cfg.omen_mask_sound) != 0;
+                    if !sees { continue; }
+                    match a.km_type {
+                        KM_R => {
+                            st.memory = (st.memory + cfg.omen_bump).min(SCALE);
+                            a.assembly_light = (a.assembly_light + cfg.omen_bump).min(SCALE);
+                        }
+                        KM_MG => {
+                            a.assembly_dark = (a.assembly_dark + cfg.omen_bump).min(SCALE);
+                            a.assembly_light = (a.assembly_light + cfg.omen_bump).min(SCALE);
+                            a.shadow += cfg.omen_shadow_inc;
+                        }
+                        KM_U => {
+                            a.assembly_light = (a.assembly_light + cfg.omen_bump / 2).min(SCALE);
+                            a.assembly_dark = (a.assembly_dark + cfg.omen_bump / 2).min(SCALE);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Event::Epoch if thin => { st.epoch += 1; }
+            Event::Drain { hunter, target } if thin => {
+                let loss = st.agents[target].potential.min(cfg.drain_loss);
+                st.agents[target].potential -= loss;
+                let gain = loss * cfg.drain_gain_rate / SCALE;
+                st.agents[hunter].potential = (st.agents[hunter].potential + gain).min(SCALE);
+                st.agents[target].contract_debt += cfg.contract_debt_inc;
+                st.agents[target].shadow += cfg.drain_shadow_inc;
+            }
+            _ => {}
+        }
+    }
+
+    if thin {
+        for a in st.agents.iter_mut() {
+            let m = a.assembly_light.max(a.assembly_dark);
+            a.soul_tier = if m < cfg.soul_tier_low { 0 }
+                else if m < cfg.soul_tier_high { 1 }
+                else { 2 };
+            a.path = if a.assembly_light > a.assembly_dark { 1 }
+                else if a.assembly_dark > a.assembly_light { 2 }
+                else { 0 };
+        }
+    }
 }
 
 fn digest_u64(v: u64, h: u64) -> u64 {
     let mut hh = h;
-    let bytes = v.to_le_bytes();
-    for &b in &bytes {
+    for &b in v.to_le_bytes().iter() {
         hh ^= b as u64;
         hh = hh.wrapping_mul(0x100000001b3);
     }
     hh
 }
-
-fn digest_i64(v: i64, h: u64) -> u64 {
-    digest_u64(v as u64, h)
-}
+fn digest_i64(v: i64, h: u64) -> u64 { digest_u64(v as u64, h) }
 
 fn digest_v1(tick: u64, pool: i64, debt: i64, memory: i64, agents: &[AgentV2]) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
@@ -203,177 +291,43 @@ fn digest_v2(
     format!("{:016x}", h)
 }
 
-pub fn run_scene(seed: u64, thin: bool, events: &[(u64, Event)]) -> Vec<String> {
-    // init: 100 вызовов xorshift (одинаково для v1 и v2)
-    let mut rng = Rng::new(seed);
-    let mut agents: Vec<AgentV2> = Vec::with_capacity(N_AGENTS);
-    for _ in 0..N_AGENTS {
-        let s = rng.next_u64();
-        let potential = 800_000 + (s % 200_000) as i64;
-        if thin {
-            let km = (s % 4) as u8;
-            let (lm, sm) = km_mask(km);
-            let (al, ad) = assembly_init(km);
-            agents.push(AgentV2 {
-                potential, activity: 0, shadow: 0,
-                km_type: km, light_mask: lm, sound_mask: sm,
-                assembly_light: al, assembly_dark: ad,
-                soul_tier: 0, path: 0, contract_debt: 0,
-            });
-        } else {
-            agents.push(AgentV2 {
-                potential, activity: 0, shadow: 0,
-                km_type: 0, light_mask: 0, sound_mask: 0,
-                assembly_light: 0, assembly_dark: 0,
-                soul_tier: 0, path: 0, contract_debt: 0,
-            });
-        }
+fn digest_inner(st: &InnerState, thin: bool, tick: u64) -> String {
+    if thin {
+        digest_v2(tick, st.pool, st.debt, st.memory,
+            st.epoch, st.omen_residue, st.thin_tension, &st.agents)
+    } else {
+        digest_v1(tick, st.pool, st.debt, st.memory, &st.agents)
     }
+}
 
-    let mut pool: i64 = 900_000;
-    let mut debt: i64 = 1_000_000;
-    let mut memory: i64 = 900_000;
-    let mut epoch: i64 = 0;
-    let mut omen_residue: i64 = 0;
-    let mut thin_tension: i64 = 0;
-    let mut digests: Vec<String> = Vec::with_capacity(N_TICKS as usize);
-
-    let find_event = |t: u64| -> Option<Event> {
-        for &(et, ev) in events {
-            if et == t {
-                return Some(ev);
-            }
-        }
-        None
-    };
-
-    for tick in 1..=N_TICKS {
-        let ev = find_event(tick);
-
-        // --- Фаза 1: агенты по индексам 0..N-1 ---
-        for a in agents.iter_mut() {
-            a.potential = a.potential - a.potential * FORGET / SCALE + ACTIVITY_BASE;
-            if thin {
-                a.activity = (a.activity + ACTIVITY_BASE).min(ACTIVITY_CAP);
-            } else {
-                a.activity += ACTIVITY_BASE;
-            }
-            if thin {
-                a.shadow += a.activity / SHADOW_DIV;
-            } else {
-                a.shadow = a.shadow + (GROWTH * FORGET) / SCALE / (N_AGENTS as i64);
-            }
-            if thin {
-                let km = a.km_type;
-                let dark_gain = ((a.shadow * ASSEMBLY_DARK_RATE) / SCALE) * dark_mult(km) / 100;
-                a.assembly_dark = (a.assembly_dark + dark_gain).min(SCALE);
-                let light_gain = (a.potential / ASSEMBLY_LIGHT_DIV) * light_mult(km) / 100;
-                a.assembly_light = (a.assembly_light + light_gain).min(SCALE);
-            }
-        }
-
-        // --- Фаза 2: мировые агрегаты ---
-        let excess: i64 = GROWTH;
-        pool = (pool - excess * DRAIN / SCALE * (N_AGENTS as i64)).max(100_000);
-        memory = memory - memory * FORGET / SCALE + 1;
-        if thin {
-            omen_residue = (omen_residue - OMEN_RESIDUE_DECAY).max(0);
-            let mut tt_sum: i64 = 0;
-            for a in agents.iter() {
-                let d = a.assembly_dark - a.assembly_light;
-                if d > 0 {
-                    tt_sum += d;
-                }
-            }
-            thin_tension = tt_sum / (N_AGENTS as i64);
-        }
-
-        // --- Фаза 3: события ---
-        if let Some(ev) = ev {
-            match ev {
-                Event::Crisis => {
-                    pool = 600_000;
-                    memory = (memory + CRISIS_INJECT).min(SCALE);
-                    let bump = CRISIS_INJECT / (N_AGENTS as i64);
-                    for a in agents.iter_mut() {
-                        a.potential = (a.potential + bump).min(SCALE);
-                        a.shadow = a.shadow / 2;
-                    }
-                }
-                Event::Circulation => {
-                    debt = debt / 2;
-                    memory = (memory + CIRC_INJECT).min(SCALE);
-                }
-                Event::Omen if thin => {
-                    omen_residue = (omen_residue + OMEN_RESIDUE_GAIN).min(SCALE);
-                    for a in agents.iter_mut() {
-                        let sees = (a.light_mask & OMEN_MASK_LIGHT) != 0
-                            || (a.sound_mask & OMEN_MASK_SOUND) != 0;
-                        if !sees {
-                            continue;
-                        }
-                        match a.km_type {
-                            KM_R => {
-                                memory = (memory + OMEN_BUMP).min(SCALE);
-                                a.assembly_light = (a.assembly_light + OMEN_BUMP).min(SCALE);
-                            }
-                            KM_MG => {
-                                a.assembly_dark = (a.assembly_dark + OMEN_BUMP).min(SCALE);
-                                a.assembly_light = (a.assembly_light + OMEN_BUMP).min(SCALE);
-                                a.shadow += OMEN_SHADOW_INC;
-                            }
-                            KM_U => {
-                                a.assembly_light = (a.assembly_light + OMEN_BUMP / 2).min(SCALE);
-                                a.assembly_dark = (a.assembly_dark + OMEN_BUMP / 2).min(SCALE);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                Event::Epoch if thin => {
-                    epoch += 1;
-                }
-                Event::Drain { hunter, target } if thin => {
-                    let loss = agents[target].potential.min(DRAIN_LOSS);
-                    agents[target].potential -= loss;
-                    let gain = loss * DRAIN_GAIN_RATE / SCALE;
-                    agents[hunter].potential = (agents[hunter].potential + gain).min(SCALE);
-                    agents[target].contract_debt += CONTRACT_DEBT_INC;
-                    agents[target].shadow += DRAIN_SHADOW_INC;
-                }
-                _ => {}
-            }
-        }
-
-        // --- Фаза 4: производные поля (v2) ---
-        if thin {
-            for a in agents.iter_mut() {
-                let m = a.assembly_light.max(a.assembly_dark);
-                a.soul_tier = if m < SOUL_TIER_LOW {
-                    0
-                } else if m < SOUL_TIER_HIGH {
-                    1
-                } else {
-                    2
-                };
-                a.path = if a.assembly_light > a.assembly_dark {
-                    1
-                } else if a.assembly_dark > a.assembly_light {
-                    2
-                } else {
-                    0
-                };
-            }
-        }
-
-        // --- Фаза 5: дайджест ---
-        let d = if thin {
-            digest_v2(tick, pool, debt, memory, epoch, omen_residue, thin_tension, &agents)
-        } else {
-            digest_v1(tick, pool, debt, memory, &agents)
-        };
-        digests.push(d);
+fn to_snapshot(st: &InnerState, tick: u64) -> WorldSnapshot {
+    WorldSnapshot {
+        tick,
+        pool: st.pool, debt: st.debt, memory: st.memory,
+        epoch: st.epoch, omen_residue: st.omen_residue, thin_tension: st.thin_tension,
+        agents: st.agents.iter().map(|a| AgentSnapshot {
+            potential: a.potential, activity: a.activity, shadow: a.shadow,
+            km_type: a.km_type, light_mask: a.light_mask, sound_mask: a.sound_mask,
+            assembly_light: a.assembly_light, assembly_dark: a.assembly_dark,
+            soul_tier: a.soul_tier, path: a.path, contract_debt: a.contract_debt,
+        }).collect(),
     }
+}
 
-    digests
+pub fn run_scene_with_snapshot(
+    seed: u64, thin: bool, events: &[(u64, Event)], cfg: &V2Config, n_ticks: u64,
+) -> (Vec<String>, WorldSnapshot) {
+    let mut st = init_inner(seed, thin, cfg);
+    let mut digests: Vec<String> = Vec::with_capacity(n_ticks as usize);
+    for t in 1..=n_ticks {
+        let ev = events.iter().find(|&&(et, _)| et == t).map(|&(_, e)| e);
+        step_inner(&mut st, thin, ev, cfg);
+        digests.push(digest_inner(&st, thin, t));
+    }
+    let snap = to_snapshot(&st, n_ticks);
+    (digests, snap)
+}
+
+pub fn run_scene(seed: u64, thin: bool, events: &[(u64, Event)], cfg: &V2Config) -> Vec<String> {
+    run_scene_with_snapshot(seed, thin, events, cfg, N_TICKS).0
 }
