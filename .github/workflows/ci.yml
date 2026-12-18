@@ -1,0 +1,43 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Кэш cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - uses: dtolnay/rust-toolchain@1.83.0
+      - name: Сборка
+        run: cargo build --locked
+      - name: Тесты
+        run: cargo test --locked
+      - name: Golden-hash (первая заморозка, если файла нет)
+        run: |
+          if [ ! -f crates/core/tests/golden.txt ]; then
+            GOLDEN_WRITE=1 cargo test -p lestnica-core --test golden_hash
+          fi
+      - name: Golden-hash (проверка)
+        run: cargo test -p lestnica-core --test golden_hash
+
+  cross-hash:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('rust-toolchain.toml') }}
+      - uses: dtolnay/rust-toolchain@1.83.0
+      - name: Кросс-платформенный хеш-тест
+        run: cargo test -p lestnica-core --test golden_hash

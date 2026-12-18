@@ -1,0 +1,17 @@
+{
+  "tick_minutes": 15,
+  "ticks_per_day": 96,
+  "generation_days": 4,
+  "night_days": 2,
+  "morning_days": 2,
+  "crisis_per_macrocycle": 1,
+  "crisis_jitter": 0.15,
+  "crisis_night_class_share": 0.85,
+  "spontaneous_share": 0.15,
+  "carrier_timer_days": [
+    3.5,
+    5.5
+  ],
+  "reset_p_per_macrocycle": 0.2,
+  "divergence_threshold": 0.02
+}

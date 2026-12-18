@@ -1,0 +1,7 @@
+[package]
+name = "lestnica-cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lestnica-core = { path = "../core" }
