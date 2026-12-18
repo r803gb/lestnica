@@ -1,8 +1,4 @@
-//! Устойчивый парсер configs/tick.json:
-//! - читает секцию "v2_thin" (целые + массивы целых)
-//! - корректно пропускает строковые поля (_comment_*), true/false/null
-//! - при поиске { } и ключей учитывает содержимое строк ("..."), поэтому
-//!   подстрочные вхождения ключа внутри описаний не путают парсер
+//! Устойчивый парсер configs/tick.json: v2_thin + v3_macrocycle.
 use std::collections::BTreeMap;
 use std::path::Path;
 use crate::tick::SCALE;
@@ -36,28 +32,69 @@ pub struct V2Config {
 impl Default for V2Config {
     fn default() -> Self {
         V2Config {
-            activity_cap: SCALE,
-            shadow_div: 20,
-            assembly_dark_rate: 10_000_000,
-            assembly_light_div: 1000,
-            omen_residue_gain: 50_000,
-            omen_residue_decay: 500,
-            omen_bump: 1_000,
-            omen_shadow_inc: 500,
-            drain_loss: 200_000,
-            drain_gain_rate: 700_000,
-            contract_debt_inc: 50_000,
-            drain_shadow_inc: 5_000,
-            soul_tier_low: 700_000,
-            soul_tier_high: 900_000,
+            activity_cap: SCALE, shadow_div: 20,
+            assembly_dark_rate: 10_000_000, assembly_light_div: 1000,
+            omen_residue_gain: 50_000, omen_residue_decay: 500,
+            omen_bump: 1_000, omen_shadow_inc: 500,
+            drain_loss: 200_000, drain_gain_rate: 700_000,
+            contract_debt_inc: 50_000, drain_shadow_inc: 5_000,
+            soul_tier_low: 700_000, soul_tier_high: 900_000,
             km_dark_mult: [50, 80, 130, 100],
             km_light_mult: [100, 130, 100, 100],
             assembly_init_light: [200_000, 500_000, 300_000, 400_000],
             assembly_init_dark: [100_000, 200_000, 400_000, 300_000],
             km_light_mask: [1, 3, 15, 15],
             km_sound_mask: [1, 1, 7, 15],
-            omen_mask_light: 2,
-            omen_mask_sound: 2,
+            omen_mask_light: 2, omen_mask_sound: 2,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct V3MacroConfig {
+    pub ticks_per_macrocycle: u64,
+    pub day_ticks: u64,
+    pub heart_ticks: u64,
+    pub crisis_tick: u64,
+    pub epoch_tick: u64,
+    pub omen_first_tick: u64,
+    pub omen_step: u64,
+    pub hearts_light: [i64; 16],
+    pub hearts_dark: [i64; 16],
+    pub hearts_shadow: [i64; 16],
+    pub hearts_potential: [i64; 16],
+    pub hearts_activity: [i64; 16],
+    pub hearts_pool_regen: [i64; 16],
+    pub hearts_memory: [i64; 16],
+    pub hearts_omen: [i64; 16],
+    pub shadow_div: i64,
+    pub shadow_decay_div: i64,
+    pub assembly_dark_rate: i64,
+    pub assembly_light_div: i64,
+    pub assembly_decay_div: i64,
+    pub pool_regen: i64,
+    pub crisis_dark_div: i64,
+}
+
+impl Default for V3MacroConfig {
+    fn default() -> Self {
+        V3MacroConfig {
+            ticks_per_macrocycle: 10_000,
+            day_ticks: 5_000, heart_ticks: 625,
+            crisis_tick: 5_000, epoch_tick: 10_000,
+            omen_first_tick: 5_001, omen_step: 500,
+            hearts_light: [120,100,100,130,90,100,100,80,90,100,100,70,100,100,90,80],
+            hearts_dark: [90,100,80,100,130,110,100,120,130,110,100,110,100,110,130,110],
+            hearts_shadow: [100,100,100,100,130,110,100,110,130,120,100,110,110,100,100,120],
+            hearts_potential: [110,130,100,100,100,100,110,100,100,100,120,100,100,115,100,110],
+            hearts_activity: [100,110,115,100,100,100,100,100,100,120,100,100,100,115,100,100],
+            hearts_pool_regen: [10,20,10,10,5,5,15,5,5,5,20,5,5,10,5,5],
+            hearts_memory: [100,100,110,110,100,120,100,100,100,100,100,100,100,100,100,120],
+            hearts_omen: [100,100,100,110,100,100,100,120,100,100,100,100,120,100,110,130],
+            shadow_div: 60, shadow_decay_div: 1000,
+            assembly_dark_rate: 300, assembly_light_div: 10_000,
+            assembly_decay_div: 10_000, pool_regen: 10,
+            crisis_dark_div: 2,
         }
     }
 }
@@ -65,6 +102,7 @@ impl Default for V2Config {
 pub struct TickConfig {
     pub raw_len: usize,
     pub v2_thin: V2Config,
+    pub v3_macro: V3MacroConfig,
 }
 
 impl TickConfig {
@@ -73,13 +111,11 @@ impl TickConfig {
         let raw_len = bytes.len();
         let text = String::from_utf8_lossy(&bytes).to_string();
         let v2_thin = parse_v2_thin(&text).unwrap_or_default();
-        Ok(TickConfig { raw_len, v2_thin })
+        let v3_macro = parse_v3_macro(&text).unwrap_or_default();
+        Ok(TickConfig { raw_len, v2_thin, v3_macro })
     }
 }
 
-/// Находит содержимое объекта по ключу. Учитывает строки ("...") —
-/// скобки { } и ключ внутри строк не считаются. Возвращает срез
-/// без внешних { }.
 fn extract_object<'a>(src: &'a str, key: &str) -> Option<&'a str> {
     let needle = format!("\"{}\"", key);
     let needle_b = needle.as_bytes();
@@ -87,39 +123,26 @@ fn extract_object<'a>(src: &'a str, key: &str) -> Option<&'a str> {
     let mut i = 0usize;
     let mut in_string = false;
     let mut found_after_colon: Option<usize> = None;
-
     while i < b.len() {
         let c = b[i];
         if in_string {
             if c == b'\\' { i += 2; continue; }
             if c == b'"' { in_string = false; }
-            i += 1;
-            continue;
+            i += 1; continue;
         }
         if c == b'"' {
             if b[i..].starts_with(needle_b) {
                 let mut j = i + needle_b.len();
-                while j < b.len()
-                    && matches!(b[j], b' ' | b'\n' | b'\r' | b'\t')
-                {
-                    j += 1;
-                }
-                if j < b.len() && b[j] == b':' {
-                    found_after_colon = Some(j + 1);
-                    break;
-                }
+                while j < b.len() && matches!(b[j], b' ' | b'\n' | b'\r' | b'\t') { j += 1; }
+                if j < b.len() && b[j] == b':' { found_after_colon = Some(j + 1); break; }
             }
-            in_string = true;
-            i += 1;
-            continue;
+            in_string = true; i += 1; continue;
         }
         i += 1;
     }
-
     let mut i2 = found_after_colon?;
     while i2 < b.len() && b[i2] != b'{' { i2 += 1; }
     if i2 >= b.len() { return None; }
-
     let start = i2;
     let mut depth: i32 = 0;
     let mut in_str = false;
@@ -129,38 +152,27 @@ fn extract_object<'a>(src: &'a str, key: &str) -> Option<&'a str> {
         if in_str {
             if c == b'\\' { idx += 2; continue; }
             if c == b'"' { in_str = false; }
-            idx += 1;
-            continue;
+            idx += 1; continue;
         }
         if c == b'"' { in_str = true; idx += 1; continue; }
         if c == b'{' { depth += 1; }
         else if c == b'}' {
             depth -= 1;
-            if depth == 0 {
-                return Some(&src[start + 1..idx]);
-            }
+            if depth == 0 { return Some(&src[start + 1..idx]); }
         }
         idx += 1;
     }
     None
 }
 
-/// Разбор содержимого объекта: числа и массивы чисел попадают в map;
-/// строковые значения, true/false/null — пропускаются.
 fn parse_int_map(body: &str) -> BTreeMap<String, Vec<i64>> {
     let mut map: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     let b = body.as_bytes();
     let mut i = 0usize;
     while i < b.len() {
-        while i < b.len()
-            && matches!(b[i], b' ' | b'\n' | b'\r' | b'\t' | b',')
-        {
-            i += 1;
-        }
+        while i < b.len() && matches!(b[i], b' ' | b'\n' | b'\r' | b'\t' | b',') { i += 1; }
         if i >= b.len() { break; }
         if b[i] != b'"' { i += 1; continue; }
-
-        // читаем ключ
         i += 1;
         let start = i;
         while i < b.len() && b[i] != b'"' {
@@ -169,45 +181,43 @@ fn parse_int_map(body: &str) -> BTreeMap<String, Vec<i64>> {
         }
         let key = String::from_utf8_lossy(&b[start..i]).to_string();
         i += 1;
-
-        // ищем :
         while i < b.len() && b[i] != b':' { i += 1; }
         if i >= b.len() { break; }
         i += 1;
-
-        // пропускаем пробелы
-        while i < b.len()
-            && matches!(b[i], b' ' | b'\n' | b'\r' | b'\t')
-        {
-            i += 1;
-        }
+        while i < b.len() && matches!(b[i], b' ' | b'\n' | b'\r' | b'\t') { i += 1; }
         if i >= b.len() { break; }
-
         match b[i] {
             b'[' => {
                 i += 1;
                 let mut vals: Vec<i64> = Vec::new();
                 while i < b.len() {
-                    while i < b.len()
-                        && matches!(b[i], b' ' | b'\n' | b'\r' | b'\t' | b',')
-                    {
+                    while i < b.len() && matches!(b[i], b' ' | b'\n' | b'\r' | b'\t' | b',') { i += 1; }
+                    if i >= b.len() { break; }
+                    if b[i] == b']' { i += 1; break; }
+                    if b[i] == b'"' {
+                        // строка внутри массива — пропускаем
                         i += 1;
+                        while i < b.len() && b[i] != b'"' {
+                            if b[i] == b'\\' { i += 2; continue; }
+                            i += 1;
+                        }
+                        if i < b.len() { i += 1; }
+                        continue;
                     }
-                    if i >= b.len() || b[i] == b']' { i += 1; break; }
-                    let vstart = i;
-                    if b[i] == b'-' { i += 1; }
-                    while i < b.len() && b[i].is_ascii_digit() { i += 1; }
-                    if let Ok(v) = std::str::from_utf8(&b[vstart..i])
-                        .unwrap_or("")
-                        .parse::<i64>()
-                    {
-                        vals.push(v);
+                    if b[i] == b'-' || b[i].is_ascii_digit() {
+                        let vstart = i;
+                        if b[i] == b'-' { i += 1; }
+                        while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+                        if let Ok(v) = std::str::from_utf8(&b[vstart..i]).unwrap_or("").parse::<i64>() {
+                            vals.push(v);
+                        }
+                    } else {
+                        i += 1;
                     }
                 }
                 map.insert(key, vals);
             }
             b'"' => {
-                // строковое значение — пропускаем (комментарии и пр.)
                 i += 1;
                 while i < b.len() && b[i] != b'"' {
                     if b[i] == b'\\' { i += 2; continue; }
@@ -222,10 +232,7 @@ fn parse_int_map(body: &str) -> BTreeMap<String, Vec<i64>> {
                 let vstart = i;
                 if b[i] == b'-' { i += 1; }
                 while i < b.len() && b[i].is_ascii_digit() { i += 1; }
-                if let Ok(v) = std::str::from_utf8(&b[vstart..i])
-                    .unwrap_or("")
-                    .parse::<i64>()
-                {
+                if let Ok(v) = std::str::from_utf8(&b[vstart..i]).unwrap_or("").parse::<i64>() {
                     map.insert(key, vec![v]);
                 }
             }
@@ -239,19 +246,24 @@ fn get_i64(map: &BTreeMap<String, Vec<i64>>, key: &str, def: i64) -> i64 {
     map.get(key).and_then(|v| v.first().copied()).unwrap_or(def)
 }
 
-fn get_arr4_i64(map: &BTreeMap<String, Vec<i64>>, key: &str, def: [i64; 4]) -> [i64; 4] {
-    if let Some(v) = map.get(key) {
-        if v.len() >= 4 {
-            return [v[0], v[1], v[2], v[3]];
-        }
-    }
-    def
+fn get_u64(map: &BTreeMap<String, Vec<i64>>, key: &str, def: u64) -> u64 {
+    get_i64(map, key, def as i64) as u64
 }
 
+fn get_arr4_i64(map: &BTreeMap<String, Vec<i64>>, key: &str, def: [i64; 4]) -> [i64; 4] {
+    if let Some(v) = map.get(key) { if v.len() >= 4 { return [v[0], v[1], v[2], v[3]]; } }
+    def
+}
 fn get_arr4_u16(map: &BTreeMap<String, Vec<i64>>, key: &str, def: [u16; 4]) -> [u16; 4] {
+    if let Some(v) = map.get(key) { if v.len() >= 4 { return [v[0] as u16, v[1] as u16, v[2] as u16, v[3] as u16]; } }
+    def
+}
+fn get_arr16_i64(map: &BTreeMap<String, Vec<i64>>, key: &str, def: [i64; 16]) -> [i64; 16] {
     if let Some(v) = map.get(key) {
-        if v.len() >= 4 {
-            return [v[0] as u16, v[1] as u16, v[2] as u16, v[3] as u16];
+        if v.len() >= 16 {
+            let mut out = [0i64; 16];
+            for k in 0..16 { out[k] = v[k]; }
+            return out;
         }
     }
     def
@@ -284,5 +296,35 @@ fn parse_v2_thin(src: &str) -> Option<V2Config> {
     cfg.km_sound_mask = get_arr4_u16(&map, "km_sound_mask", d.km_sound_mask);
     cfg.omen_mask_light = get_i64(&map, "omen_mask_light", d.omen_mask_light as i64) as u16;
     cfg.omen_mask_sound = get_i64(&map, "omen_mask_sound", d.omen_mask_sound as i64) as u16;
+    Some(cfg)
+}
+
+fn parse_v3_macro(src: &str) -> Option<V3MacroConfig> {
+    let body = extract_object(src, "v3_macrocycle")?;
+    let map = parse_int_map(body);
+    let d = V3MacroConfig::default();
+    let mut cfg = d.clone();
+    cfg.ticks_per_macrocycle = get_u64(&map, "ticks_per_macrocycle", d.ticks_per_macrocycle);
+    cfg.day_ticks = get_u64(&map, "day_ticks", d.day_ticks);
+    cfg.heart_ticks = get_u64(&map, "heart_ticks", d.heart_ticks);
+    cfg.crisis_tick = get_u64(&map, "crisis_tick", d.crisis_tick);
+    cfg.epoch_tick = get_u64(&map, "epoch_tick", d.epoch_tick);
+    cfg.omen_first_tick = get_u64(&map, "omen_first_tick", d.omen_first_tick);
+    cfg.omen_step = get_u64(&map, "omen_step", d.omen_step);
+    cfg.hearts_light = get_arr16_i64(&map, "hearts_light", d.hearts_light);
+    cfg.hearts_dark = get_arr16_i64(&map, "hearts_dark", d.hearts_dark);
+    cfg.hearts_shadow = get_arr16_i64(&map, "hearts_shadow", d.hearts_shadow);
+    cfg.hearts_potential = get_arr16_i64(&map, "hearts_potential", d.hearts_potential);
+    cfg.hearts_activity = get_arr16_i64(&map, "hearts_activity", d.hearts_activity);
+    cfg.hearts_pool_regen = get_arr16_i64(&map, "hearts_pool_regen", d.hearts_pool_regen);
+    cfg.hearts_memory = get_arr16_i64(&map, "hearts_memory", d.hearts_memory);
+    cfg.hearts_omen = get_arr16_i64(&map, "hearts_omen", d.hearts_omen);
+    cfg.shadow_div = get_i64(&map, "shadow_div", d.shadow_div);
+    cfg.shadow_decay_div = get_i64(&map, "shadow_decay_div", d.shadow_decay_div);
+    cfg.assembly_dark_rate = get_i64(&map, "assembly_dark_rate", d.assembly_dark_rate);
+    cfg.assembly_light_div = get_i64(&map, "assembly_light_div", d.assembly_light_div);
+    cfg.assembly_decay_div = get_i64(&map, "assembly_decay_div", d.assembly_decay_div);
+    cfg.pool_regen = get_i64(&map, "pool_regen", d.pool_regen);
+    cfg.crisis_dark_div = get_i64(&map, "crisis_dark_div", d.crisis_dark_div);
     Some(cfg)
 }

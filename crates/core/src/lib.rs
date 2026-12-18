@@ -3,3 +3,4 @@ pub mod config;
 pub mod rng;
 pub mod tick;
 pub mod thin;
+pub mod macrocycle;
