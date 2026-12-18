@@ -1,17 +1,91 @@
 {
+  "_comment": "Конфиг тика ядра «Лестница». Валидный JSON: поля _comment_* — это комментарии (парсеры их игнорируют). Полная схема: docs/tick_config_schema.md. Версия формата: v2.",
+  "_comment_version": "2026-12-18, v2: добавлена секция v2_thin (полная космология Минина)",
+
+  "_comment_time": "Время и календарь (правки 63/67)",
   "tick_minutes": 15,
+  "_comment_tick_minutes": "Длительность тика в минутах. 15 мин → 96 тиков в сутки. Правка 63.",
   "ticks_per_day": 96,
+  "_comment_ticks_per_day": "Тиков в игровых сутках (24*60 / tick_minutes). Не меняется без правки.",
   "generation_days": 4,
+  "_comment_generation_days": "Поколение: 4–5 дней (правка 63). Влияет на калибровку P2 (M_cr < 2% при шаге ≤ 1 дня).",
   "night_days": 2,
+  "_comment_night_days": "Длина ночной фазы (2 дня; 50% макроцикла). Знамения — только в ночи.",
   "morning_days": 2,
+  "_comment_morning_days": "Длина утренней фазы (2 дня; 33–50% в зависимости от раскладки).",
+
+  "_comment_crisis": "Кризисы и макроцикл (правка 67)",
   "crisis_per_macrocycle": 1,
+  "_comment_crisis_per_macrocycle": "1 суперкризис на макроцикл (правка 67). Медиана 3–4 кризиса в год подтверждена предпрогоном.",
   "crisis_jitter": 0.15,
+  "_comment_crisis_jitter": "Джиттер ±15% на длину макроцикла. Плавающая точка — только в конфиге, в ядре — целые.",
   "crisis_night_class_share": 0.85,
+  "_comment_crisis_night_class_share": "85% кризисов — ночной класс (со знамениями). При попадании в утро сдвиг к следующей ночи.",
   "spontaneous_share": 0.15,
-  "carrier_timer_days": [
-    3.5,
-    5.5
-  ],
+  "_comment_spontaneous_share": "15% — стихийный класс (без знамений, любая фаза).",
+
+  "_comment_carrier": "Носитель и сброс",
+  "carrier_timer_days": [3.5, 5.5],
+  "_comment_carrier_timer_days": "Таймер смены носителя, дни: U(3.5, 5.5). Медиана ~81/год.",
   "reset_p_per_macrocycle": 0.2,
-  "divergence_threshold": 0.02
+  "_comment_reset_p_per_macrocycle": "Вероятность Великого сброса за макроцикл (0.2 → ~49% годов без сброса).",
+
+  "_comment_p2": "П2: порог сходимости",
+  "divergence_threshold": 0.02,
+  "_comment_divergence_threshold": "Порог M_cr: медианная дивергенция < 2% при шаге ≤ 1 дня. Нарушение = баг.",
+
+  "_comment_v2_thin": "Полная космология Минина (оракул П3, сцены S6–S15). Значения — демо-калибровка под горизонт 100 тиков; на горизонте годы будут пересчитаны. Подробности: docs/world_architecture.md, docs/tick_config_schema.md.",
+  "v2_thin": {
+    "_comment_activity": "Потолок activity (fixed point SCALE=10^6). Защита от переполнения на длинных горизонтах. Порядок: +ACTIVITY_BASE, затем min(..., activity_cap).",
+    "activity_cap": 1000000,
+
+    "_comment_shadow": "Делитель для прироста тени: shadow += activity / shadow_div (floor). При 20 и activity ~500 → +25/тик. Заменяет вырожденную формулу v1 (там было 0).",
+    "shadow_div": 20,
+
+    "_comment_assembly_dark": "Темп прироста тёмной сборки: gain = (shadow * assembly_dark_rate) / SCALE * mult[km] / 100. Только для v2-сцен.",
+    "assembly_dark_rate": 10000000,
+
+    "_comment_assembly_light": "Темп прироста светлой сборки: gain = (potential / assembly_light_div) * mult[km] / 100. potential ~900k, div=1000 → ~900/тик.",
+    "assembly_light_div": 1000,
+
+    "_comment_omen_residue": "Остаток знамения в мире. +gain на событии omen, −decay каждый тик. Оба — floor/clamp в [0, SCALE].",
+    "omen_residue_gain": 50000,
+    "omen_residue_decay": 500,
+
+    "_comment_omen_reaction": "Реакции агентов на знамение (только те, у кого маска пересекает omen_mask_light/sound). MT — слепые (mask=0b0001), не видят.",
+    "omen_bump": 1000,
+    "_comment_omen_bump": "Прибавка к assembly_light/dark на знамении (R: light; MG: light+dark; U: light/2 + dark/2).",
+    "omen_shadow_inc": 500,
+    "_comment_omen_shadow_inc": "Дополнительный прирост тени у MG-агента при знамении.",
+
+    "_comment_drain": "Слив энергии (ловец → цель), событие drain.",
+    "drain_loss": 200000,
+    "_comment_drain_loss": "Потеря potential у цели: min(цель.potential, drain_loss). Цель не уходит в минус.",
+    "drain_gain_rate": 700000,
+    "_comment_drain_gain_rate": "Доля потери, переходящая ловцу: gain = loss * drain_gain_rate / SCALE (700k = 70%).",
+    "contract_debt_inc": 50000,
+    "_comment_contract_debt_inc": "Прирост contract_debt у цели после слива.",
+    "drain_shadow_inc": 5000,
+    "_comment_drain_shadow_inc": "Прирост shadow у цели после слива.",
+
+    "_comment_soul_tier": "Пороги производного soul_tier (0=Явь, 1=навь, 2=Правь/Славь). max(assembly_light, assembly_dark) сравнивается с порогами.",
+    "soul_tier_low": 700000,
+    "soul_tier_high": 900000,
+
+    "_comment_km_mult": "Множители прироста сборки по картине мира (целые проценты, порядок: 0=МТ, 1=Р, 2=МГ, 3=У). dark_gain *= km_dark_mult[km]/100; light_gain *= km_light_mult[km]/100. Целочисленное floor-деление, порядок: сначала умножаем, потом делим.",
+    "km_dark_mult": [50, 80, 130, 100],
+    "km_light_mult": [100, 130, 100, 100],
+
+    "_comment_assembly_init": "Начальные значения точки сборки по КМ (порядок: 0=МТ, 1=Р, 2=МГ, 3=У). Используются в init агента при thin=true.",
+    "assembly_init_light": [200000, 500000, 300000, 400000],
+    "assembly_init_dark": [100000, 200000, 400000, 300000],
+
+    "_comment_masks": "Битовые маски восприятия по КМ (порядок: 0=МТ, 1=Р, 2=МГ, 3=У). Не float; 730–770 ТГц / 20–20 000 Гц — только подписи бинов в UI. Бит 0 = 'грубый', бит 1 = 'тонкий' (знамения).",
+    "km_light_mask": [1, 3, 15, 15],
+    "km_sound_mask": [1, 1, 7, 15],
+
+    "_comment_omen_mask": "Маска знамения. Событие omen видит агент, если (agent.mask & omen_mask) != 0. Бит 1 (значение 2) — тонкий план. MT (0b0001) знамений не видит.",
+    "omen_mask_light": 2,
+    "omen_mask_sound": 2
+  }
 }
