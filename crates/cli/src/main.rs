@@ -11,6 +11,7 @@ fn main() {
         Some("p3-view") => run_p3_view(&args),
         Some("p3-stats") => run_p3_stats(),
         Some("p4") => run_p4(),
+        Some("p5") => run_p5(),
         _ => run_default(),
     }
 }
@@ -80,6 +81,18 @@ fn run_p4() {
     for (name, scene) in macrocycle::scenes_macro() {
         let digests = macrocycle::run_scene_macro(
             42, &scene, &cfg.v2_thin, &cfg.v3_macro,
+        );
+        for (i, d) in digests.iter().enumerate() {
+            println!("{} {} {}", name, i + 1, d);
+        }
+    }
+}
+
+fn run_p5() {
+    let cfg = load_cfg();
+    for (name, scene) in lestnica_core::macrocycle_v31::scenes_macro_v31() {
+        let digests = lestnica_core::macrocycle_v31::run_scene_macro_v31(
+            42, &scene, &cfg.v2_thin, &cfg.v3_macro, &cfg.npc_classes,
         );
         for (i, d) in digests.iter().enumerate() {
             println!("{} {} {}", name, i + 1, d);
