@@ -22,7 +22,7 @@
 Природы: M (материя/Явь), I (информация/Навь), V (мера/константа), B (маска).
 Пилотные правила мягкие: умножение требует хотя бы одну сторону V (смешение
 M*I запрещено); деление — только на V; сложение допускает V к любой природе,
-но не M+I. Полная типизация с конвертерами manifest/resonance — шаг 2.
+но не M+I. Конвертеры шага 2: manifest — тождество M->I до юбилея (шаг 3); resonance(a, b) — lookup R-таблицы частотного слоя (I|V, I|V -> V; аргумент M запрещён законом меры).
 
 Литералы: 5, 150000#M, 0#I, 2#B; без суффикса — V.
 """
@@ -287,6 +287,16 @@ def _call(name, args, ctx):
         # Конвертер M -> I (замысел -> проявление). В пилоте — тождество;
         # в шаге 2 получит реальную механику частотного слоя.
         return eval_node(args[0], ctx)
+    if name == "resonance":
+        a = eval_node(args[0], ctx)
+        b = eval_node(args[1], ctx)
+        cosmo = ctx["cfg"].get("cosmo") if isinstance(ctx["cfg"], dict) else None
+        if cosmo is None:
+            return 100
+        rt = cosmo["resonance"]
+        if not (0 <= a < len(rt) and 0 <= b < len(rt[0])):
+            raise DSLError("resonance: частоты вне диапазона R-таблицы (%r, %r)" % (a, b))
+        return rt[a][b]
     if name in ("cfg", "hearts", "km", "cls"):
         key = args[0]
         if key[0] != "ref":
@@ -425,6 +435,13 @@ def nature_of(nd, env):
             return nx
         if name == "abs":
             return nature_of(args[0], env)
+        if name == "resonance":
+            na = nature_of(args[0], env)
+            nb = nature_of(args[1], env)
+            for nx in (na, nb):
+                if nx not in ("V", "I"):
+                    raise DSLError("resonance ожидает I или V (получено %s)" % nx)
+            return "V"
         raise DSLError("неизвестная функция %r" % name)
     raise DSLError("неизвестный узел %r" % (k,))
 
