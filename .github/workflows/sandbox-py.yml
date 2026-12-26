@@ -1,0 +1,24 @@
+name: sandbox-py
+
+on:
+  push:
+    branches: [main]
+    paths: ['pilot/sandbox/**', '.github/workflows/sandbox-py.yml']
+  pull_request:
+    branches: [main]
+    paths: ['pilot/sandbox/**', '.github/workflows/sandbox-py.yml']
+
+jobs:
+  sandbox-legacy-s:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: S-regression (legacy digest, bit-exact)
+        run: |
+          cd pilot/sandbox
+          for s in S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11 S12 S13 S14 S15; do
+            python3 oracle_kernel.py --scene "$s" --packs minin --check ../../lab/golden_p3.json
+          done
