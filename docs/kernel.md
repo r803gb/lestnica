@@ -12,8 +12,8 @@ oracle_p3..p5) к единому исполняемому описанию:
 
 - **DSL** — целочисленный язык формул: только `int` (FNV-случайность даёт V),
   арифметика `+ - * / %` (деление евклидово, взятие остатка согласовано с
-  делением), битовые `& | ~`, сравнения, `and/or/not`;
-  вызовы: `if/min/max/clamp/abs/sign/fnv/manifest/resonance/pick/cfg/hearts/km/cls/sum_agents/avg_agents`.
+  делением), битовые `& |`, сравнения, `and/or/not`;
+  вызовы: `if/min/max/clamp/abs/sign/fnv/manifest/resonance/pick/cfg/hearts/km/cls/sum_agents/avg_agents/count_agents`.
   Float, строки, массивы, циклы и ввод-вывод в формулах запрещены.
 - **Закон меры** (реестр природ): M (мера/ресурс, насыщаемый по SCALE=10^6),
   I (показатель, агрегаты, счётчики), V (множители/константы), B (биты/маски).
@@ -29,6 +29,10 @@ oracle_p3..p5) к единому исполняемому описанию:
   зависимостей); РНГ — xorshift64 с seed=42, одно значение RNG на агента.
 - **Права**: Правь-закон каркаса — `world.priority[N]` с суммой = SCALE (N=6);
   нормализация приоритетов в фазе 6; инварианты негативности для M-полей.
+- **Слияние паков**: сцена может загружать несколько паков (`packs: ["minin", "overlay_x"]`);
+  приоритет — у последнего в списке, init — только у базового, правила —
+  конкатенация + сортировка, повторная проверка закона мер против слитого
+  реестра (см. docs/packs/authoring.md, разд. 8).
 - **Два режима дайджеста**:
   - `legacy` — профили `digest_legacy` из пака (v1/v2/v3/v31): поля и порядок
     точно как в старых оракулах; критерий — бит-в-бит совпадение с
@@ -41,10 +45,12 @@ oracle_p3..p5) к единому исполняемому описанию:
 
 | путь | назначение |
 |---|---|
-| `pilot/sandbox/kernel.py` | ядро: DSL, закон меры, движок, дайджесты |
-| `pilot/sandbox/oracle_kernel.py` | CLI: прогон/проверка/запись эталонов |
+| `pilot/sandbox/kernel.py` | ядро: DSL, закон меры, движок, дайджесты, слияние паков |
+| `pilot/sandbox/oracle_kernel.py` | CLI: прогон/проверка/запись эталонов, `--lint-pack` |
+| `docs/packs/authoring.md` | принципы создания паков (пошаговый процесс, типичные ошибки) |
 | `pilot/sandbox/packs/minin.json` | пилотный пак (все режимы v1/v2/v3/v31) |
-| `pilot/sandbox/scenes/S*.json`, `L*.json`, `M*.json` | 25 сцен |
+| `pilot/sandbox/packs/overlay_demo.json` | демо-оверлей (конвенции слияния) |
+| `pilot/sandbox/scenes/S*.json`, `L*.json`, `M*.json`, `D1.json` | сцены (25 + сцена слияния) |
 | `pilot/sandbox/golden_kernel.json` | эталон kernel-дайджеста (контрольные тики) |
 | `docs/sandbox_report.md` | отчёт шага 2 |
 
@@ -63,6 +69,14 @@ python3 pilot/sandbox/oracle_kernel.py --all --packs minin \
 # проверка против kernel-эталона
 python3 pilot/sandbox/oracle_kernel.py --all --packs minin \
     --digest-mode kernel --check pilot/sandbox/golden_kernel.json
+
+# проверка пака без привязки к сценам (схема, реестр мер, smoke-прогон профилей);
+# оверлей линтится в слиянии с базой
+python3 pilot/sandbox/oracle_kernel.py --lint-pack minin
+python3 pilot/sandbox/oracle_kernel.py --lint-pack minin,overlay_demo
+
+# сцена слияния (демо-оверлей)
+python3 pilot/sandbox/oracle_kernel.py --scene D1 --packs minin,overlay_demo --digest-mode kernel --digest-ticks 10
 ```
 
 ## Контрольные тики
