@@ -1,0 +1,1 @@
+{"scene_id": "S9", "packs": ["minin"], "profile": "v2", "seed": 42, "n_agents": 100, "ticks": 100, "events": [{"type": "omen", "tick": 10}, {"type": "omen", "tick": 40}]}
