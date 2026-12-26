@@ -1,0 +1,37 @@
+{
+ "pack_id": "overlay_demo",
+ "overlay": true,
+ "description": "Демонстрационный оверлей: показывает конвенции слияния (docs/packs/authoring.md, разд. 8-9). Не добавляет init и типы; добавляет два правила и одну константу.",
+ "constants": {
+  "overlay_gain": 1
+ },
+ "nature_env": {
+  "fields": {
+   "world.overlay_beats": "I",
+   "world.overlay_gain_echo": "I"
+  },
+  "cfg_nature": {
+   "overlay_gain": "V"
+  },
+  "tables_nature": {}
+ },
+ "rules": [
+  {
+   "id": "a90",
+   "phase": 1,
+   "kind": "world",
+   "do": [
+    {"op": "set", "target": "world.overlay_beats", "expr": "tick"}
+   ]
+  },
+  {
+   "id": "d90",
+   "phase": 7,
+   "kind": "world",
+   "when": "tick > 5",
+   "do": [
+    {"op": "set", "target": "world.overlay_gain_echo", "expr": "count_agents(agent.potential > 0) * cfg('overlay_gain')"}
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+{"scene_id": "S12", "packs": ["minin"], "profile": "v2", "seed": 42, "n_agents": 100, "ticks": 100, "events": [{"type": "crisis", "tick": 20}, {"type": "omen", "tick": 35}, {"type": "epoch", "tick": 50}, {"type": "circulation", "tick": 70}, {"type": "drain", "tick": 85, "target": 34, "hunter": 33}]}

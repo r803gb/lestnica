@@ -1,0 +1,293 @@
+{
+  "pack_id": "minin",
+  "pack_version": "kernel-1",
+  "description": "Пилотный пак minin: воспроизводит v2 (S6-S15), v3 (L1-L6), v3.1 (M1-M4) и v1 (S1-S5) в legacy-режиме дайджеста универсального ядра.",
+  "types": {"world": 0, "agent": 1},
+  "constants": {
+    "FORGET": 20, "GROWTH": 30, "DRAIN": 2, "ACTIVITY_BASE": 5,
+    "init_pool": 900000, "init_debt": 1000000, "init_memory": 900000,
+    "init_pot_base": 800000, "init_pot_span": 200000, "pool_floor": 100000,
+    "activity_cap": 1000000,
+    "shadow_div": 20, "shadow_decay_div": 1000,
+    "assembly_dark_rate": 10000000, "assembly_light_div": 1000,
+    "assembly_decay_div": 10000, "pool_regen": 10, "crisis_dark_div": 2,
+    "soul_tier_low": 700000, "soul_tier_high": 900000,
+    "omen_residue_gain": 50000, "omen_residue_decay": 500,
+    "omen_bump": 1000, "omen_shadow_inc": 500,
+    "omen_mask_light": 2, "omen_mask_sound": 2,
+    "drain_loss": 200000, "drain_gain_rate": 700000,
+    "contract_debt_inc": 50000, "drain_shadow_inc": 5000,
+    "crisis_inject": 150000, "circ_inject": 100000,
+    "ticks_per_macrocycle": 10000, "day_ticks": 5000, "heart_ticks": 625,
+    "flag_v1": 0, "flag_v3": 0, "flag_classes": 0
+  },
+  "tables": {
+    "hearts_light": [120,100,100,130,90,100,100,80,90,100,100,70,100,100,90,80],
+    "hearts_dark": [90,100,80,100,130,110,100,120,130,110,100,110,100,110,130,110],
+    "hearts_shadow": [100,100,100,100,130,110,100,110,130,120,100,110,110,100,100,120],
+    "hearts_potential": [110,130,100,100,100,100,110,100,100,100,120,100,100,115,100,110],
+    "hearts_activity": [100,110,115,100,100,100,100,100,100,120,100,100,100,115,100,100],
+    "hearts_pool_regen": [10,20,10,10,5,5,15,5,5,5,20,5,5,10,5,5],
+    "hearts_memory": [100,100,110,110,100,120,100,100,100,100,100,100,100,100,100,120],
+    "hearts_omen": [100,100,100,110,100,100,100,120,100,100,100,100,120,100,110,130],
+    "km_dark_mult": [50,80,130,100],
+    "km_light_mult": [100,130,100,100],
+    "km_light_mask": [1,3,15,15],
+    "km_sound_mask": [1,1,7,15],
+    "assembly_init_light": [200000,500000,300000,400000],
+    "assembly_init_dark": [100000,200000,400000,300000],
+    "cls_elite_activity_mult": [100,130,100,100],
+    "cls_priest_light_mult": [100,100,130,100],
+    "cls_mage_dark_mult": [100,100,100,130],
+    "cls_mage_shadow_decay_mult": [100,100,100,130],
+    "cls_priest_memory_bonus_pct": [0,0,50,0],
+    "cls_mage_omen_bump_pct": [0,0,0,50],
+    "cls_extra_light_mask": [0,0,2,2],
+    "cls_extra_sound_mask": [0,0,2,2]
+  },
+  "profiles": {
+    "v1": {
+      "consts": {"flag_v1": 1, "flag_v3": 0, "flag_classes": 0},
+      "tables": {
+        "hearts_light": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_dark": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_shadow": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_potential": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_activity": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_pool_regen": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        "hearts_memory": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_omen": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100]
+      }
+    },
+    "v2": {
+      "consts": {"flag_v1": 0, "flag_v3": 0, "flag_classes": 0},
+      "tables": {
+        "hearts_light": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_dark": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_shadow": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_potential": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_activity": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_pool_regen": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+        "hearts_memory": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100],
+        "hearts_omen": [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100]
+      }
+    },
+    "v3": {
+      "consts": {"flag_v1": 0, "flag_v3": 1, "flag_classes": 0,
+                 "shadow_div": 60, "assembly_dark_rate": 300, "assembly_light_div": 10000}
+    },
+    "v31": {
+      "consts": {"flag_v1": 0, "flag_v3": 1, "flag_classes": 1,
+                 "shadow_div": 60, "assembly_dark_rate": 300, "assembly_light_div": 10000}
+    }
+  },
+  "nature_env": {
+    "fields": {
+      "agent.potential": "M", "agent.activity": "M", "agent.shadow": "M",
+      "agent.km_type": "V", "agent.class": "V",
+      "agent.light_mask": "B", "agent.sound_mask": "B",
+      "agent.assembly_light": "I", "agent.assembly_dark": "I",
+      "agent.soul_tier": "V", "agent.path": "V", "agent.contract_debt": "M", "agent.priority": "M",
+      "agent.memory": "M", "agent.perception_mask": "B",
+      "agent.legitimacy": "M", "agent.resource_pool": "M", "agent.obligation": "M",
+      "world.pool": "M", "world.debt": "M", "world.memory": "M",
+      "world.epoch": "V", "world.omen_residue": "I", "world.thin_tension": "I",
+      "world.excess": "M", "world.ch": "V", "world.night": "V",
+      "target.potential": "M", "target.contract_debt": "M", "target.shadow": "M",
+      "hunter.potential": "M"
+    },
+    "cfg_nature": {
+      "FORGET": "V", "GROWTH": "V", "DRAIN": "V", "ACTIVITY_BASE": "V",
+      "init_pool": "V", "init_debt": "V", "init_memory": "V",
+      "init_pot_base": "V", "init_pot_span": "V", "pool_floor": "V",
+      "activity_cap": "V", "shadow_div": "V", "shadow_decay_div": "V",
+      "assembly_dark_rate": "V", "assembly_light_div": "V",
+      "assembly_decay_div": "V", "pool_regen": "V", "crisis_dark_div": "V",
+      "soul_tier_low": "V", "soul_tier_high": "V",
+      "omen_residue_gain": "V", "omen_residue_decay": "V",
+      "omen_bump": "V", "omen_shadow_inc": "V",
+      "omen_mask_light": "B", "omen_mask_sound": "B",
+      "drain_loss": "V", "drain_gain_rate": "V",
+      "contract_debt_inc": "V", "drain_shadow_inc": "V",
+      "crisis_inject": "V", "circ_inject": "V",
+      "ticks_per_macrocycle": "V", "day_ticks": "V", "heart_ticks": "V",
+      "flag_v1": "V", "flag_v3": "V", "flag_classes": "V"
+    },
+    "tables_nature": {
+      "hearts_light": "V", "hearts_dark": "V", "hearts_shadow": "V",
+      "hearts_potential": "V", "hearts_activity": "V",
+      "hearts_pool_regen": "V", "hearts_memory": "V", "hearts_omen": "V",
+      "km_dark_mult": "V", "km_light_mult": "V",
+      "km_light_mask": "B", "km_sound_mask": "B",
+      "assembly_init_light": "V", "assembly_init_dark": "V",
+      "cls_elite_activity_mult": "V", "cls_priest_light_mult": "V",
+      "cls_mage_dark_mult": "V", "cls_mage_shadow_decay_mult": "V",
+      "cls_priest_memory_bonus_pct": "V", "cls_mage_omen_bump_pct": "V",
+      "cls_extra_light_mask": "B", "cls_extra_sound_mask": "B"
+    }
+  },
+  "digest_legacy": {
+    "v1": {
+      "world": ["tick", "pool", "debt", "memory"],
+      "agent": ["potential", "activity", "shadow"]
+    },
+    "v2": {
+      "world": ["tick", "pool", "debt", "memory", "epoch", "omen_residue", "thin_tension"],
+      "agent": ["potential", "activity", "shadow", "km_type", "light_mask", "sound_mask",
+                "assembly_light", "assembly_dark", "soul_tier", "path", "contract_debt"]
+    },
+    "v3": {
+      "world": ["tick", "pool", "debt", "memory", "epoch", "omen_residue", "thin_tension", "ch", "night"],
+      "agent": ["potential", "activity", "shadow", "km_type", "light_mask", "sound_mask",
+                "assembly_light", "assembly_dark", "soul_tier", "path", "contract_debt"]
+    },
+    "v31": {
+      "world": ["tick", "pool", "debt", "memory", "epoch", "omen_residue", "thin_tension", "ch", "night"],
+      "agent": ["potential", "activity", "shadow", "km_type", "class", "light_mask", "sound_mask",
+                "assembly_light", "assembly_dark", "soul_tier", "path", "contract_debt"]
+    }
+  },
+  "world_init": {
+    "pool": "cfg('init_pool')",
+    "debt": "cfg('init_debt')",
+    "memory": "cfg('init_memory')",
+    "epoch": "0",
+    "omen_residue": "0",
+    "thin_tension": "0",
+    "excess": "0"
+  },
+  "agent_template": {
+    "potential": "cfg('init_pot_base') + rng % cfg('init_pot_span')",
+    "activity": "0",
+    "shadow": "0",
+    "km_type": "rng % 4",
+    "class": "if(cfg('flag_classes') > 0, if(agent_idx % 10 == 0, 1, if(agent_idx % 10 == 1, 2, if(agent_idx % 10 == 2, 3, 0))), 0)",
+    "light_mask": "pick('km_light_mask', agent.km_type) | pick('cls_extra_light_mask', agent.class)",
+    "sound_mask": "pick('km_sound_mask', agent.km_type) | pick('cls_extra_sound_mask', agent.class)",
+    "assembly_light": "pick('assembly_init_light', agent.km_type)",
+    "assembly_dark": "pick('assembly_init_dark', agent.km_type)",
+    "soul_tier": "0",
+    "path": "0",
+    "contract_debt": "0",
+    "memory": "0",
+    "perception_mask": "0",
+    "legitimacy": "0",
+    "resource_pool": "0",
+    "obligation": "0",
+    "priority": [200000, 200000, 200000, 100000, 100000, 200000]
+  },
+  "rules": [
+    {"id": "a01_potential", "phase": 1, "kind": "per_agent", "do": [
+      {"op": "set", "target": "agent.potential",
+       "expr": "agent.potential - (agent.potential * cfg('FORGET')) / 1000000 + (5#M * pick('hearts_potential', world.ch)) / 100"}
+    ]},
+    {"id": "a02_activity", "phase": 1, "kind": "per_agent", "do": [
+      {"op": "set", "target": "agent.activity",
+       "expr": "min(agent.activity + ((5#M * pick('hearts_activity', world.ch)) / 100 * pick('cls_elite_activity_mult', agent.class)) / 100, cfg('activity_cap'))"}
+    ]},
+    {"id": "a03_shadow_v1", "phase": 1, "kind": "per_agent", "when": "cfg('flag_v1') > 0", "do": [
+      {"op": "set", "target": "agent.shadow",
+       "expr": "max(0#M, agent.shadow + (cfg('GROWTH') * cfg('FORGET')) / 1000000 / n_agents)"}
+    ]},
+    {"id": "a04_shadow", "phase": 2, "kind": "per_agent", "when": "cfg('flag_v1') == 0", "do": [
+      {"op": "set", "target": "agent.shadow",
+       "expr": "max(0#M, agent.shadow + ((agent.activity / cfg('shadow_div') - if(cfg('flag_v3'), (agent.shadow / cfg('shadow_decay_div')) * pick('cls_mage_shadow_decay_mult', agent.class) / 100, 0#M)) * pick('hearts_shadow', world.ch)) / 100)"}
+    ]},
+    {"id": "a05_dark", "phase": 2, "kind": "per_agent", "when": "cfg('flag_v1') == 0", "do": [
+      {"op": "set", "target": "agent.assembly_dark",
+       "expr": "clamp(agent.assembly_dark + manifest(((agent.shadow * cfg('assembly_dark_rate')) / 1000000 * pick('km_dark_mult', agent.km_type)) / 100) * pick('hearts_dark', world.ch) / 100 * pick('cls_mage_dark_mult', agent.class) / 100 - if(cfg('flag_v3'), agent.assembly_dark / cfg('assembly_decay_div'), 0#I), 0#I, 1000000#I)"}
+    ]},
+    {"id": "a06_light", "phase": 2, "kind": "per_agent", "when": "cfg('flag_v1') == 0", "do": [
+      {"op": "set", "target": "agent.assembly_light",
+       "expr": "clamp(agent.assembly_light + manifest(((agent.potential / cfg('assembly_light_div')) * pick('km_light_mult', agent.km_type)) / 100) * pick('hearts_light', world.ch) / 100 * pick('cls_priest_light_mult', agent.class) / 100 - if(cfg('flag_v3'), agent.assembly_light / cfg('assembly_decay_div'), 0#I), 0#I, 1000000#I)"}
+    ]},
+    {"id": "b01_excess", "phase": 3, "kind": "world", "do": [
+      {"op": "set", "target": "world.excess", "expr": "cfg('GROWTH')"}
+    ]},
+    {"id": "b02_pool", "phase": 3, "kind": "world", "do": [
+      {"op": "set", "target": "world.pool",
+       "expr": "if(cfg('flag_v3') > 0, min(max(world.pool - (cfg('GROWTH') * cfg('DRAIN')) / 1000000 * n_agents, cfg('pool_floor')) + cfg('pool_regen') + pick('hearts_pool_regen', world.ch), 1000000#M), max(world.pool - (cfg('GROWTH') * cfg('DRAIN')) / 1000000 * n_agents, cfg('pool_floor')))"}
+    ]},
+    {"id": "b03_memory", "phase": 3, "kind": "world", "do": [
+      {"op": "set", "target": "world.memory",
+       "expr": "min(world.memory - (world.memory * cfg('FORGET')) / 1000000 + pick('hearts_memory', world.ch) / 100, 1000000#M)"}
+    ]},
+    {"id": "b04_omen_residue", "phase": 3, "kind": "world", "do": [
+      {"op": "set", "target": "world.omen_residue",
+       "expr": "max(0#I, world.omen_residue - cfg('omen_residue_decay'))"}
+    ]},
+    {"id": "b05_thin_tension", "phase": 3, "kind": "world", "when": "cfg('flag_v3') == 0", "do": [
+      {"op": "set", "target": "world.thin_tension",
+       "expr": "avg_agents(max(0#I, agent.assembly_dark - agent.assembly_light))"}
+    ]},
+    {"id": "e10_crisis_world", "phase": 4, "kind": "world", "event": "crisis", "do": [
+      {"op": "set", "target": "world.pool", "expr": "600000#M"},
+      {"op": "set", "target": "world.memory",
+       "expr": "min(world.memory + cfg('crisis_inject'), 1000000#M)"}
+    ]},
+    {"id": "e20_crisis_agent", "phase": 4, "kind": "per_agent", "event": "crisis", "do": [
+      {"op": "set", "target": "agent.potential",
+       "expr": "min(agent.potential + cfg('crisis_inject') / n_agents, 1000000#M)"},
+      {"op": "set", "target": "agent.shadow", "expr": "agent.shadow / 2"}
+    ]},
+    {"id": "e30_crisis_dark", "phase": 4, "kind": "per_agent", "event": "crisis", "when": "cfg('flag_v3') > 0", "do": [
+      {"op": "set", "target": "agent.assembly_dark",
+       "expr": "agent.assembly_dark / cfg('crisis_dark_div')"}
+    ]},
+    {"id": "e10_circulation", "phase": 4, "kind": "world", "event": "circulation", "do": [
+      {"op": "set", "target": "world.debt", "expr": "world.debt / 2"},
+      {"op": "set", "target": "world.memory",
+       "expr": "min(world.memory + cfg('circ_inject'), 1000000#M)"}
+    ]},
+    {"id": "e10_epoch", "phase": 4, "kind": "world", "event": "epoch", "do": [
+      {"op": "set", "target": "world.epoch", "expr": "world.epoch + 1"}
+    ]},
+    {"id": "e10_omen_residue", "phase": 4, "kind": "world", "event": "omen", "do": [
+      {"op": "set", "target": "world.omen_residue",
+       "expr": "min(world.omen_residue + cfg('omen_residue_gain'), 1000000#I)"}
+    ]},
+    {"id": "e20_omen_R", "phase": 4, "kind": "per_agent", "event": "omen",
+     "when": "((agent.light_mask & cfg('omen_mask_light')) != 0 || (agent.sound_mask & cfg('omen_mask_sound')) != 0) && agent.km_type == 1", "do": [
+      {"op": "set", "target": "world.memory",
+       "expr": "min(world.memory + (cfg('omen_bump') + cfg('omen_bump') * pick('cls_priest_memory_bonus_pct', agent.class) / 100), 1000000#M)"},
+      {"op": "set", "target": "agent.assembly_light",
+       "expr": "min(agent.assembly_light + cfg('omen_bump'), 1000000#I)"}
+    ]},
+    {"id": "e30_omen_MG", "phase": 4, "kind": "per_agent", "event": "omen",
+     "when": "((agent.light_mask & cfg('omen_mask_light')) != 0 || (agent.sound_mask & cfg('omen_mask_sound')) != 0) && agent.km_type == 2", "do": [
+      {"op": "set", "target": "agent.assembly_dark",
+       "expr": "min(agent.assembly_dark + (cfg('omen_bump') + cfg('omen_bump') * pick('cls_mage_omen_bump_pct', agent.class) / 100), 1000000#I)"},
+      {"op": "set", "target": "agent.assembly_light",
+       "expr": "min(agent.assembly_light + (cfg('omen_bump') + cfg('omen_bump') * pick('cls_mage_omen_bump_pct', agent.class) / 100), 1000000#I)"},
+      {"op": "set", "target": "agent.shadow", "expr": "agent.shadow + cfg('omen_shadow_inc')"}
+    ]},
+    {"id": "e40_omen_U", "phase": 4, "kind": "per_agent", "event": "omen",
+     "when": "((agent.light_mask & cfg('omen_mask_light')) != 0 || (agent.sound_mask & cfg('omen_mask_sound')) != 0) && agent.km_type == 3", "do": [
+      {"op": "set", "target": "agent.assembly_light",
+       "expr": "min(agent.assembly_light + cfg('omen_bump') / 2, 1000000#I)"},
+      {"op": "set", "target": "agent.assembly_dark",
+       "expr": "min(agent.assembly_dark + cfg('omen_bump') / 2, 1000000#I)"}
+    ]},
+    {"id": "e10_drain", "phase": 4, "kind": "world", "event": "drain", "do": [
+      {"op": "add", "target": "hunter.potential",
+       "expr": "(min(target.potential, cfg('drain_loss')) * cfg('drain_gain_rate')) / 1000000",
+       "clamp": ["0", "1000000"]},
+      {"op": "set", "target": "target.potential",
+       "expr": "target.potential - min(target.potential, cfg('drain_loss'))"},
+      {"op": "add", "target": "target.contract_debt", "expr": "cfg('contract_debt_inc')"},
+      {"op": "add", "target": "target.shadow", "expr": "cfg('drain_shadow_inc')"}
+    ]},
+    {"id": "d10_soul_tier", "phase": 7, "kind": "per_agent", "do": [
+      {"op": "set", "target": "agent.soul_tier",
+       "expr": "if(max(agent.assembly_light, agent.assembly_dark) < cfg('soul_tier_low'), 0, if(max(agent.assembly_light, agent.assembly_dark) < cfg('soul_tier_high'), 1, 2))"}
+    ]},
+    {"id": "d20_path", "phase": 7, "kind": "per_agent", "do": [
+      {"op": "set", "target": "agent.path",
+       "expr": "if(agent.assembly_light > agent.assembly_dark, 1, if(agent.assembly_dark > agent.assembly_light, 2, 0))"}
+    ]},
+    {"id": "d30_tt_v3", "phase": 7, "kind": "world", "when": "cfg('flag_v3') > 0", "do": [
+      {"op": "set", "target": "world.thin_tension",
+       "expr": "sum_agents(agent.assembly_light + agent.assembly_dark) / (2 * n_agents)"}
+    ]}
+  ]
+}
