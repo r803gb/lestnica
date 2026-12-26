@@ -6,15 +6,18 @@
   - прогон сцены через ядро (kernel.py) в legacy-режиме дайджеста
     (воспроизведение эталонов lab/golden_p3/p4/p5.json бит-в-бит);
   - прогон в kernel-режиме дайджеста на контрольных тиках
-    (запись/проверка pilot/sandbox/golden_kernel.json).
+    (запись/проверка pilot/sandbox/golden_kernel.json);
+  - линтер пака --lint-pack: схема, реестр мер, закон мер, smoke-прогон
+    профилей (короткая безэвентная сцена).
 
 Примеры:
   python3 pilot/sandbox/oracle_kernel.py --scene S1 --packs minin --check lab/golden_p3.json
-  python3 pilot/sandbox/oracle_kernel.py --all --packs minin --check lab/golden_p3.json
   python3 pilot/sandbox/oracle_kernel.py --all --packs minin \
       --digest-mode kernel --write-golden pilot/sandbox/golden_kernel.json
   python3 pilot/sandbox/oracle_kernel.py --all --packs minin \
       --digest-mode kernel --golden pilot/sandbox/golden_kernel.json
+  python3 pilot/sandbox/oracle_kernel.py --lint-pack minin
+  python3 pilot/sandbox/oracle_kernel.py --lint-pack minin,overlay_demo
 
 Коды выхода: 0 — все проверки пройдены; 1 — расхождение с эталоном;
 3 — freeze-guard (--write-golden поверх существующего непустого файла).
@@ -81,7 +84,7 @@ def run_scene(scene, packs, digest_mode, digest_ticks=None):
 
 
 def load_golden(path):
-    """CSV-список эталонов сливается: lab/golden_p3.json,lab/golden_p4.json,...
+    """Список эталонов через запятую сливается: lab/golden_p3.json,lab/golden_p4.json,...
     Формат {scene_id: [digests]} — legacy; kernel-формат — dict с ключом scenes."""
     merged = {}
     for p in path.split(","):
@@ -119,6 +122,159 @@ def check_against(sid, digests, gold):
     return "OK", ""
 
 
+# ----------------------------- линтер пака ----------------------------------
+
+VALID_OPS = ("set", "add", "sub", "mul", "div", "clamp",
+             "create_relation", "remove_relation", "emit")
+VALID_PHASES = range(0, 8)
+
+
+def lint_pack(names, smoke_ticks=20, smoke_agents=8):
+    """Проверка пака (или слияния паков) без привязки к сценам.
+    names: имена через запятую; при более чем одном — проверяется
+    merged-пак (оверлей обязан идти после базового). Возвращает ошибки.
+
+    Слои проверки:
+      1. схема: pack_id, overlay-инварианты, правила (id/фаза/эффекты), дублей;
+      2. реестр мер: каждое поле/константа/таблица описана, и наоборот;
+      3. компиляция: все формулы парсятся и проходят закон мер (load_pack;
+         оверлеи — против слияния, см. load_pack/merge_loaded);
+      4. smoke-прогон: короткая безэвентная сцена на каждом профиле —
+         ошибки времени исполнения (нет поля, индекс вне таблицы) до сцен.
+    """
+    names = [n.strip() for n in names.split(",") if n.strip()]
+    errs = []
+    loaded = []
+    for name in names:
+        path = os.path.join(HERE, "packs", name + ".json")
+        if not os.path.isfile(path):
+            raise SystemExit("пак не найден: %s" % path)
+        try:
+            loaded.append(kernel.load_pack(path))
+        except kernel.KernelError as e:
+            errs.append("%s: компиляция/закон мер: %s" % (name, e))
+            loaded.append({"pack_id": name, "rules": []})
+    if errs:
+        return errs
+    if len(loaded) == 1:
+        if loaded[0].get("overlay"):
+            return ["оверлей без базового пака: передайте базовый первым, "
+                    "например --lint-pack minin,%s" % names[0]]
+        pack = loaded[0]
+    else:
+        try:
+            pack = kernel.merge_loaded(loaded)
+        except kernel.KernelError as e:
+            return ["слияние: %s" % e]
+    has_overlay = any(p.get("overlay") for p in loaded)
+    base = loaded[0]
+    pid = pack.get("pack_id")
+    if not pid or not isinstance(pid, str):
+        errs.append("нет pack_id")
+        pid = "?"
+    if not has_overlay:
+        for sec in ("types", "world_init", "agent_template"):
+            if not base.get(sec):
+                errs.append("нет %s (для базового пака обязателен)" % sec)
+    for p in loaded:
+        pp = p.get("pack_id")
+        if not pp or not isinstance(pp, str):
+            errs.append("пак без pack_id в наборе %r" % names)
+        if p.get("overlay") and (p.get("world_init") or p.get("agent_template")):
+            errs.append("оверлей %r не может определять world_init/agent_template" % pp)
+
+    # --- правила ---
+    seen_ids = set()
+    for r in pack.get("rules", []):
+        rid = r.get("id", "?")
+        if rid in seen_ids:
+            errs.append("дубль id правила: %r" % rid)
+        seen_ids.add(rid)
+        if r.get("phase") not in VALID_PHASES:
+            errs.append("правило %r: фаза %r вне 0..7" % (rid, r.get("phase")))
+        if r.get("event") and r.get("phase") != 4:
+            errs.append("правило %r: событийное правило должно быть в фазе 4" % rid)
+        if r.get("kind", "world") not in ("world", "per_agent"):
+            errs.append("правило %r: kind=%r (world|per_agent)" % (rid, r.get("kind")))
+        for eff in r.get("do", []):
+            op = eff.get("op")
+            if op not in VALID_OPS:
+                errs.append("правило %r: неизвестный эффект %r" % (rid, op))
+                continue
+            if op in ("set", "add", "sub", "mul", "div", "clamp") and not eff.get("target"):
+                errs.append("правило %r (%s): нет target" % (rid, op))
+            if op == "clamp" and not ("lo" in eff and "hi" in eff):
+                errs.append("правило %r (clamp): нет lo/hi" % rid)
+            if op in ("create_relation", "remove_relation"):
+                if eff.get("kind") not in kernel.RELATION_KINDS:
+                    errs.append("правило %r: kind связи %r вне 7 видов" % (rid, eff.get("kind")))
+                if not eff.get("to"):
+                    errs.append("правило %r (%s): нет to" % (rid, op))
+
+    # --- реестр мер против секций (в merged-паке — против слияния) ---
+    ne = pack.get("nature_env", {})
+    fields = ne.get("fields", {})
+    cfg_nat = ne.get("cfg_nature", {})
+    tbl_nat = ne.get("tables_nature", {})
+    consts = dict(pack.get("constants", {}))
+    tables = dict(pack.get("tables", {}))
+    for pk, pv in pack.get("profiles", {}).items():
+        if "consts" in pv:
+            consts.update(pv["consts"])
+        else:
+            consts.update({k: v for k, v in pv.items() if k not in ("consts", "tables")})
+        tables.update(pv.get("tables", {}))
+    for k in consts:
+        if k not in cfg_nat:
+            errs.append("константа %r не описана в cfg_nature" % k)
+    for k in cfg_nat:
+        if k not in consts:
+            errs.append("cfg_nature %r не имеет константы" % k)
+    for k in tables:
+        if k not in tbl_nat:
+            errs.append("таблица %r не описана в tables_nature" % k)
+        v = tables[k]
+        if not (isinstance(v, list) and v and all(isinstance(x, int) for x in v)):
+            errs.append("таблица %r: не непустой список целых" % k)
+    for k in tbl_nat:
+        if k not in tables:
+            errs.append("tables_nature %r не имеет таблицы" % k)
+    for k in pack.get("world_init", {}):
+        if ("world." + k) not in fields:
+            errs.append("поле мира %r не описано в nature_env.fields (world.%s)" % (k, k))
+    for k in pack.get("agent_template", {}):
+        if ("agent." + k) not in fields:
+            errs.append("поле агента %r не описано в nature_env.fields (agent.%s)" % (k, k))
+    if not pack.get("digest_legacy") and not has_overlay:
+        errs.append("нет digest_legacy (для базового пака обязателен)")
+
+    # --- smoke-прогон: короткая безэвентная сцена на каждом профиле ---
+    if not errs and pack.get("profiles"):
+        for prof in sorted(pack["profiles"]):
+            try:
+                eng = kernel.Engine(loaded, {"scene_id": "lint:%s" % pid,
+                                             "packs": names, "profile": prof,
+                                             "seed": 42, "n_agents": smoke_agents,
+                                             "ticks": smoke_ticks})
+                eng.run(digest_mode="kernel", digest_ticks=[smoke_ticks])
+            except kernel.KernelError as e:
+                errs.append("smoke профиль %r: %s" % (prof, e))
+            except ZeroDivisionError:
+                errs.append("smoke профиль %r: деление на ноль" % prof)
+    return errs
+
+
+def run_lint(names):
+    errs = lint_pack(names)
+    if errs:
+        print("%s lint FAIL (%d)" % (names, len(errs)))
+        for e in errs:
+            print("   ! %s" % e)
+        return 1
+    print("%s lint OK" % names)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="CLI универсального ядра песочницы")
     ap.add_argument("--scene", help="id сцены, например S1")
@@ -128,10 +284,14 @@ def main():
     ap.add_argument("--digest-ticks", help="контрольные тики kernel-дайджеста через запятую")
     ap.add_argument("--check", help="путь к эталону (lab/golden_p3.json или golden_kernel.json)")
     ap.add_argument("--write-golden", help="записать новый эталон (freeze-guard: поверх существующего — exit 3)")
+    ap.add_argument("--lint-pack", help="проверить пак(и) через запятую: схема, закон мер, smoke-прогон профилей")
     ap.add_argument("--agents", type=int, default=None)
     ap.add_argument("--ticks", type=int, default=None)
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
+
+    if args.lint_pack:
+        raise SystemExit(run_lint(args.lint_pack))
 
     sids = scene_ids(args.all, args.scene)
     packs = load_packs(args.packs)
