@@ -9,10 +9,10 @@
   - DSL целых выражений (примитивы + - * / % сравнения and or not, min max
     clamp abs sign if fnv(seed,tick), константы пака cfg('K'), табличные
     лукапы pick('table', idx), ссылки world.X / agent.X / player.X /
-    target.X / hunter.X / entity(id).X, агрегаты sum_agents / avg_agents);
+    target.X / hunter.X / entity(id).X, агрегаты sum_agents / avg_agents / count_agents);
   - атомарные эффекты: set add sub mul div clamp create_relation
     remove_relation emit;
-  - 8 фиксированных фаз тика (0 пре-тик, 1 Yav, 2 Nav, 3 мосты, 4 события,
+  - 8 фиксированных фаз тика (0 пре-тик, 1 Явь, 2 Навь, 3 мосты, 4 события,
     5 отношения, 6 нормализация, 7 производные, 8 дайджест); внутри фазы
     порядок (rule_id, entity_id) — имена правил кодируют порядок;
   - дайджест FNV-1a-64: режим legacy (профили v1/v2/v3/v31 из пака —
@@ -409,7 +409,7 @@ def _call(name, args, ctx):
         if not (0 <= idx < len(tbl)):
             raise KernelError("индекс вне диапазона %s(%r)=%d" % (name, key[1], idx))
         return tbl[idx]
-    if name in ("sum_agents", "avg_agents"):
+    if name in ("sum_agents", "avg_agents", "count_agents"):
         return ctx["agg"](name, args[0], ctx)
     raise KernelError("неизвестная функция %r" % name)
 
@@ -511,6 +511,11 @@ def nature_of(nd, env):
         name, args = nd[1], nd[2]
         if name in ("sum_agents", "avg_agents"):
             return nature_of(args[0], env)
+        if name == "count_agents":
+            npr = nature_of(args[0], env)
+            if npr != "V":
+                raise KernelError("count_agents: предикат должен быть природы V (получено %s)" % npr)
+            return "I"
         if name == "cfg":
             return env.cfg(args[0][1])
         if name == "pick":
@@ -576,15 +581,20 @@ def load_pack(path):
     for rule in rules:
         for eff in rule.get("do", []):
             eff["_ast"] = parse_expr(eff["expr"])
-            check_natures(eff["_ast"], env)
+            # Оверлей не проверяется против своего реестра: его поля
+            # (базового пака) есть только в слиянии — проверка в merge_loaded.
+            if not pack.get("overlay"):
+                check_natures(eff["_ast"], env)
             if "clamp" in eff:
                 eff["_lo_ast"] = parse_expr(eff["clamp"][0])
                 eff["_hi_ast"] = parse_expr(eff["clamp"][1])
-                check_natures(eff["_lo_ast"], env)
-                check_natures(eff["_hi_ast"], env)
+                if not pack.get("overlay"):
+                    check_natures(eff["_lo_ast"], env)
+                    check_natures(eff["_hi_ast"], env)
         if "when" in rule:
             rule["_when_ast"] = parse_expr(rule["when"])
-            check_natures(rule["_when_ast"], env)
+            if not pack.get("overlay"):
+                check_natures(rule["_when_ast"], env)
     # init-выражения: мир и шаблон агента (закон меры действует и тут)
     for _k, src in pack.get("world_init", {}).items():
         if isinstance(src, str):
@@ -598,7 +608,10 @@ def load_pack(path):
 
 def packs_hash(pack_ids):
     """FNV-1a-64 по отсортированному списку имён паков через ','.
-"""
+
+    digest_kernel кормит packs_hash СТРОКОЙ (feed_str), а не i64 —
+    хэш >= 2^63 иначе переполнит i64 (см. lesson в docs/kernel.md).
+    """
     h = FNV_OFF
     return "%016x" % fnv1a64_feed(h, ",".join(sorted(pack_ids)).encode("utf-8"))
 
@@ -622,7 +635,7 @@ def build_cfg(pack, profile):
 
 # --------------------------------- движок -----------------------------------
 
-AGG_RATE = 0  # не используется; sum_agents/avg_agents — замыкание в контексте
+AGG_RATE = 0  # не используется; агрегаты — замыкание в контексте
 
 
 class Engine:
@@ -635,7 +648,11 @@ class Engine:
     def __init__(self, packs, scene, seed=None):
         if not packs:
             raise KernelError("пак не передан")
-        self.pack = packs[0]  # слияние паков: см. merge_packs
+        if len(packs) == 1:
+            self.pack = packs[0]
+        else:
+            self.pack = merge_loaded(packs)
+        self.pack_ids = [p.get("pack_id", "?") for p in packs]
         self.profile = scene.get("profile", "v2")
         self.cfg, self.tables = build_cfg(self.pack, self.profile)
         for key, val in (scene.get("consts_override") or {}).items():
@@ -703,6 +720,17 @@ class Engine:
         }
 
     def _agg(self, name, nd, ctx):
+        if name == "count_agents":
+            cnt = 0
+            for idx, a in enumerate(self.agents):
+                c2 = dict(ctx)
+                c2["agent"] = a
+                c2["idx"] = idx
+                c2["target"] = None
+                c2["hunter"] = None
+                if eval_node(nd, c2) != 0:
+                    cnt += 1
+            return cnt
         total = 0
         for idx, a in enumerate(self.agents):
             c2 = dict(ctx)
@@ -718,7 +746,7 @@ class Engine:
     # ------------------------------ фазы тика ------------------------------
 
     def tick(self, tick):
-        """8 фаз: 0 пре-тик, 1 Yav, 2 Nav, 3 мосты, 4 события, 5 отношения,
+        """8 фаз: 0 пре-тик, 1 Явь, 2 Навь, 3 мосты, 4 события, 5 отношения,
         6 нормализация, 7 производные, 8 дайджест (вызывается отдельно)."""
         # --- фаза 0: пре-тик (закон макроцикла: Сварожий круг) ---
         tpm = self.cfg.get("ticks_per_macrocycle", 0)
@@ -938,7 +966,7 @@ class Engine:
         entities (sorted by type_id, entity_id) + relations (sorted)."""
         h = FNV_OFF
         h = feed_str(h, KERNEL_VERSION)
-        h = feed_str(h, packs_hash(self.pack.get("pack_id", "minin").split(",")))
+        h = feed_str(h, packs_hash(self.pack_ids))
         h = feed_i64(h, self.world["tick"])
         w = self.world
         for fname in sorted(w.keys()):
@@ -985,22 +1013,71 @@ class Engine:
         return out
 
 
-def merge_packs(paths):
-    """Слияние паков: последний в списке имеет приоритет (правила конкатенируются).
-    Один пак в списке — норма для пилота minin."""
-    packs = [load_pack(p) for p in paths]
+def merge_loaded(packs):
+    """Слияние загруженных паков. Приоритет — у последнего в списке:
+    константы, таблицы и профили обновляются в порядке списка; правила
+    конкатенируются и сортируются по (phase, rule_id).
+
+    Принципы слияния (см. docs/packs/authoring.md):
+    - init (world_init, agent_template) — только закон базового (первого)
+      пака; оверлей с init — ошибка;
+    - types: оверлей может добавлять новые типы; конфликт id — ошибка;
+    - digest_legacy: обновляется поимённо (профиль дайджеста — свойство
+      базового пака; оверлей не должен его переопределять).
+    """
     if len(packs) == 1:
         return packs
-    merged = dict(packs[0])
-    merged["rules"] = []
-    merged["tables"] = {}
+    base = packs[0]
+    if base.get("overlay"):
+        raise KernelError("базовый пак не может быть оверлеем: %r" % base.get("pack_id"))
+    merged = {
+        "pack_id": "+".join(p.get("pack_id", "?") for p in packs),
+        "types": dict(base.get("types", {})),
+        "constants": dict(base.get("constants", {})),
+        "tables": {k: list(v) for k, v in base.get("tables", {}).items()},
+        "profiles": {},
+        "world_init": base.get("world_init", {}),
+        "agent_template": base.get("agent_template", {}),
+        "digest_legacy": dict(base.get("digest_legacy", {})),
+        "nature_env": {"fields": {}, "cfg_nature": {}, "tables_nature": {}},
+        "rules": [],
+    }
     for p in packs:
-        merged["rules"].extend(p["rules"])
-        merged["tables"].update(p.get("tables", {}))
+        if p.get("overlay") and (p.get("world_init") or p.get("agent_template")):
+            raise KernelError("оверлей %r не может определять world_init/agent_template"
+                              % p.get("pack_id"))
         merged["constants"].update(p.get("constants", {}))
-        merged["profiles"].update(p.get("profiles", {}))
-        for k, v in p.get("nature_env", {}).items():
-            merged.setdefault("nature_env", {}).setdefault(k, {}).update(v)
-        merged["digest_legacy"] = p.get("digest_legacy", merged.get("digest_legacy", {}))
+        merged["tables"].update({k: list(v) for k, v in p.get("tables", {}).items()})
+        for pk, pv in p.get("profiles", {}).items():
+            merged["profiles"][pk] = ({**merged["profiles"][pk], **pv}
+                                      if pk in merged["profiles"] else dict(pv))
+        for sec in ("fields", "cfg_nature", "tables_nature"):
+            merged["nature_env"][sec].update(p.get("nature_env", {}).get(sec, {}))
+        for tn, tid in p.get("types", {}).items():
+            if tn in merged["types"] and merged["types"][tn] != tid:
+                raise KernelError("конфликт типов %r: %s vs %s"
+                                  % (tn, merged["types"][tn], tid))
+            merged["types"][tn] = tid
+        merged["digest_legacy"].update(p.get("digest_legacy", {}))
+        merged["rules"].extend(p["rules"])
     merged["rules"].sort(key=lambda r: (r["phase"], r["id"]))
+    # Повторная проверка закона мер против слитого реестра: правила
+    # оверлея ссылаются на поля базового пака (и наоборот — допустимо).
+    env = NatureEnv(merged["nature_env"]["fields"],
+                    merged["nature_env"]["cfg_nature"],
+                    merged["nature_env"]["tables_nature"])
+    for rule in merged["rules"]:
+        for eff in rule.get("do", []):
+            check_natures(eff["_ast"], env)
+            if "_lo_ast" in eff:
+                check_natures(eff["_lo_ast"], env)
+                check_natures(eff["_hi_ast"], env)
+        if "_when_ast" in rule:
+            check_natures(rule["_when_ast"], env)
     return merged
+
+
+def merge_packs(paths):
+    """Слияние паков по путям (удобство CLI). Один пак в списке — норма."""
+    packs = [load_pack(p) for p in paths]
+    return merge_loaded(packs)
