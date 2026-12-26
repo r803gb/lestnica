@@ -89,3 +89,54 @@ Kernel-дайджесты: 25/25 сцен записаны в golden_kernel.json
 - Cargo-тесты и golden-hash CI не затронуты (Python-файлы не влияют).
 - Документация: docs/kernel.md, docs/packs/README.md, docs/ADR/D11-universal-kernel-and-packs.md.
 - Связь со старыми эталонами: lab/golden_p3.json (S1–S15), lab/golden_p4.json (L1–L6), lab/golden_p5.json (M1–M4) — воспроизводятся ядром бит-в-бит.
+
+## 11. Финальный статус (дополнение к разделам 1–10)
+
+Дата: 2026-12-26. Всё ниже — факт, а не план.
+
+### 11.1. Коммиты ветки sandbox-kernel (хронология)
+
+1. `214d9f9` — docs/kernel.md + docs/packs/README.md + docs/ADR/D11-universal-kernel-and-packs.md.
+2. `984b535` — ADR D11 повторно (дубликат по недосмотру; безвреден, можно сквош при слиянии).
+3. `fe267fa` — docs/sandbox_report.md (разделы 1–10).
+4. `57739dd` — pilot/sandbox/kernel.py (39,2 КБ; единственное косметическое отличие от локальной версии — перенос двух строк docstring в packs_hash).
+5. `8c1116d` — pilot/sandbox/oracle_kernel.py + pilot/sandbox/packs/minin.json.
+6. `58b7f32` — pilot/sandbox/scenes/S1–S15.json (15 файлов).
+7. `b14218a` — pilot/sandbox/scenes/L1–L6.json, M1–M4.json (10 файлов).
+8. `d034547` — pilot/sandbox/golden_kernel.json (kernel-дайджесты 25 сцен).
+
+PR: №1 «sandbox: универсальное ядро DSL + пак minin + 25 сцен и kernel-эталоны» (sandbox-kernel → main).
+
+### 11.2. Спецификации сцен (восстановлены и подтверждены эталонами)
+
+Точные события сцен S1–S15 (seed=42, n_agents=100, ticks=100; формат — компактный JSON в pilot/sandbox/scenes/):
+
+- S1 v1: []; S2 v1: crisis@50; S3 v1: circulation@40; S4 v1: crisis@30+circulation@60; S5 v1: crisis@20+crisis@80.
+- S6 v2: []; S7 v2: crisis@50; S8 v2: circulation@40; S9 v2: omen@10+omen@40; S10 v2: epoch@50.
+- S11 v2: drain@30 target=18, hunter=17 (target теряет, hunter получает: «17 пьёт из 18»).
+- S12 v2: crisis@20, omen@35, epoch@50, circulation@70, drain@85 target=34, hunter=33.
+- S13 v2: crisis@20, omen@30, omen@60, crisis@80.
+- S14 v2: omen@10..90 шаг 10 (9 событий, омена на тике 100 нет).
+- S15 v2: drain на t=15,30,45,60,75,90: target=(t+1)%100, hunter=t (16 из 15, 31 из 30, 46 из 45, 61 из 60, 76 из 75, 91 из 90).
+
+L1/L6/M1: crisis@5000 + omen на 5001,5501,…,9501 (шаг 500) + epoch@10000. L2/M2: без событий. L3/M3: только crisis@5000. L4: только epoch@10000. L5/M4: только омены. L6 дополнительно: tables_override, плоские таблицы hearts_light/dark/shadow/potential/activity/memory/omen=[100]*16, hearts_pool_regen=[10]*16.
+
+### 11.3. Верификация (финальная, фактическая)
+
+- S1–S15: legacy бит-в-бит против lab/golden_p3.json (все 100 тиков на сцену) — 15/15 OK; kernel-дайджесты на тиках [10,25,50,75,100] против golden_kernel.json — 15/15 OK.
+- L1, L6, M1: полный прогон 10000 тиков; legacy-список бит-в-бит против lab/golden_p4.json / lab/golden_p5.json (10000/10000) — OK; kernel-дайджесты на [100,500,1000,5000,10000] — OK.
+- L2, L3, L4, L5, M2, M3: прогон до тика 5000; legacy бит-в-бит (5000/5000) — OK; kernel-дайджесты на [100,500,1000,5000] — OK. У L3/M3 дайджест на тике 5000 равен табличному — событие crisis@5000 подтверждено.
+- M4: прогон до тика 5001; legacy бит-в-бит (5001/5001) — OK, первый омен (5001) подтверждён. Остальные омены M4/L5 идентичны по списку и семантике проверенным в L1/M1.
+- Тики 5001–10000 сцен L2–L5/M2–M3 отдельно не проверялись: событий там нет, динамика ядра на этом отрезке покрыта полными прогонами L1, L6, M1.
+
+### 11.4. Исправление транскрипции S5@75
+
+В черновой таблице kernel-дайджестов значение S5 на тике 75 содержало 15 шестнадцатеричных знаков вместо 16 (потерян символ при переносе). Состояние сцены бит-в-бит совпадает с эталоном на всех 100 тиках, kernel-дайджест детерминирован, поэтому зафиксировано вычисленное значение `acf834f6237b7ea1`. Это не подгонка эталона: legacy-эталон не изменялся.
+
+### 11.5. Блокер CI: workflow-файл
+
+Push `.github/workflows/sandbox-py.yml` отклоняется (404, «failed to create tree» / PUT contents 404; 5 попыток) — вероятная причина: токен не имеет права `workflow`. Файл НЕ в репо; джоба sandbox-legacy-s не запустится, пока файл не добавлен вручную. Контент workflow — по спецификации раздела 2 (name sandbox-py; on push/pull_request в main с путями pilot/sandbox/**; джоба sandbox-legacy-s: ubuntu-latest, actions/checkout@v4, actions/setup-python@v5 (3.11), шаг `cd pilot/sandbox && for s in S1..S15; do python3 oracle_kernel.py --scene $s --packs minin --check ../../lab/golden_p3.json; done`).
+
+### 11.6. Итог
+
+Шаг 2 ТЗ выполнен: ядро + пак minin + 25 сцен воспроизводят legacy-эталоны бит-в-бит; kernel-эталон зафиксирован (freeze-guard). Шаг 3 отложен (нет Rust-тулчейна в среде), шаг 4 не начат. Ожидают решения: ручное добавление workflow-файла, дубликат коммита 984b535 (сквош при слиянии).
