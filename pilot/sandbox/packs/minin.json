@@ -87,7 +87,7 @@
       "agent.km_type": "V", "agent.class": "V",
       "agent.light_mask": "B", "agent.sound_mask": "B",
       "agent.assembly_light": "I", "agent.assembly_dark": "I",
-      "agent.soul_tier": "V", "agent.path": "V", "agent.contract_debt": "M",
+      "agent.soul_tier": "V", "agent.path": "V", "agent.contract_debt": "M", "agent.priority": "M",
       "agent.memory": "M", "agent.perception_mask": "B",
       "agent.legitimacy": "M", "agent.resource_pool": "M", "agent.obligation": "M",
       "world.pool": "M", "world.debt": "M", "world.memory": "M",
